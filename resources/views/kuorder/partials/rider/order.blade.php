@@ -55,25 +55,6 @@
           <form method="POST" action="{{ route('orders.tolak', $o->id) }}">@csrf<button class="btn b-ghost">Tolak</button></form>
           <form method="POST" action="{{ route('orders.ambil', $o->id) }}">@csrf<button class="btn b-pri">Terima Order</button></form>
         </div>
-
-        @php
-          $otherRiders = $riders->where('id', '!=', $riderMe->id);
-        @endphp
-        @if($otherRiders->count())
-          <details style="margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:#FFF9F9">
-            <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--brand-d)">🔄 Alihkan ke Rider Lain</summary>
-            <form method="POST" action="{{ route('orders.alihkan', $o->id) }}" style="margin-top:8px">
-              @csrf
-              <select name="rider_id" required>
-                @foreach($otherRiders as $or)
-                  <option value="{{ $or->id }}">{{ $or->nama }} — {{ $or->kendaraan }} · {{ $or->area }} ({{ $or->online ? 'Online' : 'Offline' }})</option>
-                @endforeach
-              </select>
-              <input name="alasan" maxlength="250" placeholder="Alasan pengalihan (opsional)" style="margin-top:6px">
-              <button class="btn b-ghost" style="margin-top:6px">Alihkan Order</button>
-            </form>
-          </details>
-        @endif
       </div>
     @endforeach
   @endif

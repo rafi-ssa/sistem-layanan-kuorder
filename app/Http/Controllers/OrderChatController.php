@@ -26,6 +26,7 @@ class OrderChatController extends Controller
             $isRiderAssigned = $rider && (int) $order->rider_id === (int) $rider->id;
             $adminEmails = array_map('strtolower', config('kuorder.admin_emails', []));
             $isAdmin = $user->role === 'admin' || in_array(strtolower($user->email), $adminEmails, true);
+            $isKasir = $user->role === 'kasir';
 
             if ($isRiderAssigned) {
                 $senderRole = 'rider';
@@ -33,14 +34,22 @@ class OrderChatController extends Controller
             } elseif ($isAdmin) {
                 $senderRole = 'admin';
                 $senderName = $user->name;
+            } elseif ($isKasir) {
+                $senderRole = 'admin';
+                $senderName = $user->name;
             } elseif ((int) $order->dibuat_oleh === (int) $user->id) {
                 $senderRole = $user->role === 'seller' ? 'seller' : 'pelanggan';
                 $senderName = $user->name;
             } else {
-                return redirect()->back()->with('toast', 'Anda tidak memiliki akses chat pada order ini.');
+                $kodeInput = strtoupper(trim((string) ($data['kode_lacak'] ?? $request->session()->get('ku_kode', ''))));
+                if ($kodeInput !== '' && strtoupper($order->kode) === $kodeInput) {
+                    $senderRole = $user->role === 'seller' ? 'seller' : 'pelanggan';
+                    $senderName = $user->name;
+                } else {
+                    return redirect()->back()->with('toast', 'Anda tidak memiliki akses chat pada order ini.');
+                }
             }
         } else {
-            // Pelanggan tamu: wajib menyertakan kode lacak yang cocok dengan order
             $kodeInput = strtoupper(trim((string) ($data['kode_lacak'] ?? $request->session()->get('ku_kode', ''))));
             if ($kodeInput === '' || strtoupper($order->kode) !== $kodeInput) {
                 return redirect()->back()->with('toast', 'Kode pesanan tidak valid untuk mengirim chat.');
@@ -60,7 +69,7 @@ class OrderChatController extends Controller
             'dikirim_at'     => $now,
         ]);
 
-        if (!$user) {
+        if (! $user) {
             $request->session()->put('ku_kode', strtoupper($order->kode));
         }
 

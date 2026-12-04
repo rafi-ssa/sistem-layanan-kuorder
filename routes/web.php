@@ -6,16 +6,21 @@ use App\Http\Controllers\OrderChatController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\RiderController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\AdminChatController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [OrderController::class, 'index'])->name('kuorder.app');
 Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
 Route::post('/maps/cek-rute', [OrderController::class, 'cekRuteMaps'])->name('maps.cek_rute');
+Route::post('/orders/{id}/chat', [OrderChatController::class, 'store'])->name('orders.chat.store');
+Route::get('/admin-chat', [AdminChatController::class, 'index'])->name('admin_chat.index');
+Route::post('/admin-chat', [AdminChatController::class, 'store'])->name('admin_chat.store');
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login')->middleware('guest');
 Route::post('/login', [AuthController::class, 'login'])->middleware('guest');
 Route::post('/register', [AuthController::class, 'register'])->middleware('guest');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middleware('auth');
+
 
 Route::middleware('auth')->group(function () {
     Route::post('/orders/{id}/ambil', [OrderController::class, 'ambil'])->name('orders.ambil');
@@ -37,5 +42,4 @@ Route::middleware('auth')->group(function () {
 
     Route::post('/admin/users/{id}/verify', [AdminUserController::class, 'verify'])->name('admin.users.verify');
     Route::delete('/admin/users/{id}', [AdminUserController::class, 'reject'])->name('admin.users.reject');
-    Route::post('/orders/{id}/chat', [OrderChatController::class, 'store'])->name('orders.chat.store');
 });

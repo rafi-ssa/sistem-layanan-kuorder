@@ -69,25 +69,9 @@
       <button class="btn b-bad">Batalkan order</button>
     </form>
 
-    @php
-      $otherRiders = $riders->where('id', '!=', $riderMe->id);
-    @endphp
     <details style="margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:#FFF9F9">
-      <summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--brand-d)">🔄 Alihkan / Kembalikan Order</summary>
-      @if($otherRiders->count())
-        <form method="POST" action="{{ route('orders.alihkan', $o->id) }}" style="margin-top:8px">
-          @csrf
-          <label style="margin-top:4px">Alihkan langsung ke rider lain</label>
-          <select name="rider_id" required>
-            @foreach($otherRiders as $or)
-              <option value="{{ $or->id }}">{{ $or->nama }} — {{ $or->kendaraan }} · {{ $or->area }} ({{ $or->online ? 'Online' : 'Offline' }})</option>
-            @endforeach
-          </select>
-          <input name="alasan" maxlength="250" placeholder="Alasan pengalihan (opsional)" style="margin-top:6px">
-          <button class="btn b-ghost" style="margin-top:8px">Alihkan ke Rider</button>
-        </form>
-      @endif
-      <form method="POST" action="{{ route('orders.kembalikan', $o->id) }}" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)">
+      <summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--brand-d)">↩️ Kembalikan Order ke Admin</summary>
+      <form method="POST" action="{{ route('orders.kembalikan', $o->id) }}" style="margin-top:8px">
         @csrf
         <input name="alasan" maxlength="250" placeholder="Alasan kembalikan ke admin (opsional)">
         <button class="btn b-ghost" style="margin-top:6px">Kembalikan ke Pool / Admin</button>

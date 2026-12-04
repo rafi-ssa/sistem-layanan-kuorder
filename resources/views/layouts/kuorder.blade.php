@@ -64,6 +64,18 @@ textarea{resize:vertical;min-height:54px}
 .flash-ok{background:var(--ok);color:#fff;padding:11px 14px;border-radius:12px;font-weight:700;font-size:13.5px;margin-bottom:12px}
 .notice{background:var(--brand-l);border-left:4px solid var(--brand);border-radius:12px;padding:11px 13px;font-size:13px;margin-bottom:12px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#C5C8CE;margin-right:6px}.dot.on{background:var(--ok)}
+.admin-chat-modal{display:none;position:fixed;inset:0;background:rgba(14,35,51,.55);z-index:50;padding:14px;align-items:flex-end;justify-content:center}
+.admin-chat-box{width:100%;max-width:540px;background:#fff;border-radius:18px;overflow:hidden;border:1px solid var(--line);box-shadow:0 12px 32px rgba(0,0,0,.22)}
+.admin-chat-head{background:linear-gradient(135deg,var(--brand),var(--brand-d));color:#fff;padding:12px 15px;display:flex;justify-content:space-between;align-items:center}
+.admin-chat-close{background:rgba(255,255,255,.2);border:none;color:#fff;font-weight:800;border-radius:10px;padding:6px 10px;cursor:pointer}
+.admin-chat-threads{display:none;padding:8px 14px;background:#FFF9F9;border-bottom:1px solid var(--line)}
+.admin-chat-name-wrap{padding:10px 14px 0}
+.admin-chat-msgs{height:260px;overflow-y:auto;padding:12px 14px;background:#FFF9F9;margin:10px 14px 0;border:1px solid var(--line);border-radius:12px}
+.admin-chat-bubble{margin-bottom:8px;padding:8px 10px;border-radius:10px;background:#FFFFFF;border:1px solid var(--line)}
+.admin-chat-bubble.is-admin{background:#EEF4FF;border-color:#C7DCFF}
+.admin-chat-meta{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--mute);margin-bottom:2px}
+.admin-chat-text{font-size:13.5px;color:var(--ink);white-space:pre-line}
+.admin-chat-status{font-size:12px;color:var(--bad);margin-top:6px;min-height:16px}
 @media (max-width:767px){.grid2{grid-template-columns:1fr}}
 </style>
 </head>
@@ -82,6 +94,12 @@ textarea{resize:vertical;min-height:54px}
   $adminUrl = $canOpenAdmin
     ? route('kuorder.app', ['role' => 'admin', 'tab' => 'order'])
     : route('login');
+  $chatIndexRoute = \Illuminate\Support\Facades\Route::has('admin_chat.index')
+    ? route('admin_chat.index')
+    : url('/admin-chat');
+  $chatStoreRoute = \Illuminate\Support\Facades\Route::has('admin_chat.store')
+    ? route('admin_chat.store')
+    : url('/admin-chat');
 @endphp
 
 <div class="app">
@@ -107,13 +125,17 @@ textarea{resize:vertical;min-height:54px}
               </button>
             </form>
           @endif
-          <a href="{{ $adminUrl }}" class="hbtn hbtn-adm">🛡️ Admin</a>
+          <button type="button" class="hbtn btn-open-admin-chat">💬 Chat Admin</button>
+          @if($canOpenAdmin)
+            <a href="{{ $adminUrl }}" class="hbtn hbtn-adm">🛡️ Admin</a>
+          @endif
           <a href="{{ route('kuorder.app', ['tab' => $tab ?? 'pesan']) }}" class="hbtn">↻ Refresh</a>
           <form method="POST" action="{{ route('logout') }}" style="display:inline">
             @csrf
             <button type="submit" class="hbtn">Keluar</button>
           </form>
         @else
+          <button type="button" class="hbtn btn-open-admin-chat">💬 Chat Admin</button>
           <a href="{{ route('login') }}" class="hbtn">Masuk Seller / Mitra</a>
           <a href="{{ $adminUrl }}" class="hbtn hbtn-adm">🛡️ Admin</a>
         @endif
@@ -148,5 +170,218 @@ textarea{resize:vertical;min-height:54px}
     </nav>
   @endif
 </div>
+
+<div id="adminChatConfig"
+  data-index-url="{{ $chatIndexRoute }}"
+  data-store-url="{{ $chatStoreRoute }}"
+  data-csrf="{{ csrf_token() }}"
+  style="display:none"></div>
+
+<div id="adminChatModal" class="admin-chat-modal">
+  <div class="admin-chat-box">
+    <div class="admin-chat-head">
+      <div>
+        <div style="font-weight:800;font-size:15px">💬 Room Chat Admin Kuorder.id</div>
+        <div style="font-size:11.5px;opacity:.92">Tanya ongkir, alamat, belanja, atau kendala pengiriman</div>
+      </div>
+      <button type="button" id="btnCloseAdminChat" class="admin-chat-close">✕</button>
+    </div>
+
+    <div id="adminChatThreadBar" class="admin-chat-threads">
+      <label style="margin:0 0 4px;font-size:11.5px">Pilih Room Pelanggan</label>
+      <select id="adminChatThreadSelect"></select>
+    </div>
+
+    <div id="adminChatNamaWrap" class="admin-chat-name-wrap">
+      <input id="adminChatNama" type="text" maxlength="120" placeholder="Nama Anda (opsional, misal: Budi)" value="{{ session('ku_chat_nama', $user->name ?? '') }}">
+    </div>
+
+    <div id="adminChatMessages" class="admin-chat-msgs">
+      <div class="osub" style="text-align:center;padding:16px 0">Belum ada pesan. Silakan mulai chat dengan admin.</div>
+    </div>
+
+    <form id="adminChatForm" style="padding:12px 14px 14px">
+      <div class="row2">
+        <input id="adminChatInput" type="text" required maxlength="1000" autocomplete="off" placeholder="Tulis pesan ke admin...">
+        <button type="submit" id="btnSendAdminChat" class="btn b-pri b-sm">Kirim</button>
+      </div>
+      <div id="adminChatStatus" class="admin-chat-status"></div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  const cfgEl = document.getElementById('adminChatConfig');
+  const openBtns = document.querySelectorAll('.btn-open-admin-chat');
+  const closeBtn = document.getElementById('btnCloseAdminChat');
+  const modal = document.getElementById('adminChatModal');
+  const msgBox = document.getElementById('adminChatMessages');
+  const form = document.getElementById('adminChatForm');
+  const inputEl = document.getElementById('adminChatInput');
+  const sendBtn = document.getElementById('btnSendAdminChat');
+  const statusEl = document.getElementById('adminChatStatus');
+  const namaWrap = document.getElementById('adminChatNamaWrap');
+  const namaEl = document.getElementById('adminChatNama');
+  const threadBar = document.getElementById('adminChatThreadBar');
+  const threadSelect = document.getElementById('adminChatThreadSelect');
+
+  if (!modal) return;
+
+  const indexUrl = (cfgEl && cfgEl.dataset.indexUrl) ? cfgEl.dataset.indexUrl : '/admin-chat';
+  const storeUrl = (cfgEl && cfgEl.dataset.storeUrl) ? cfgEl.dataset.storeUrl : '/admin-chat';
+  const csrfToken = (cfgEl && cfgEl.dataset.csrf) ? cfgEl.dataset.csrf : '';
+
+  let activeToken = '';
+  let isAdminView = false;
+  let pollTimer = null;
+
+  function setStatus(text, isError = true) {
+    if (!statusEl) return;
+    statusEl.textContent = text || '';
+    statusEl.style.color = isError ? 'var(--bad)' : 'var(--ok)';
+  }
+
+  function formatJam(ms) {
+    if (!ms) return '';
+    const d = new Date(Number(ms));
+    return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/>/g, '>')
+      .replace(/"/g, '"');
+  }
+
+  function renderMessages(list) {
+    if (!msgBox) return;
+    if (!Array.isArray(list) || list.length === 0) {
+      msgBox.innerHTML = '<div class="osub" style="text-align:center;padding:16px 0">Belum ada pesan. Silakan mulai chat dengan admin.</div>';
+      return;
+    }
+
+    msgBox.innerHTML = list.map(m => {
+      const isAdm = m.sender_role === 'admin';
+      return `
+        <div class="admin-chat-bubble ${isAdm ? 'is-admin' : ''}">
+          <div class="admin-chat-meta">
+            <b>${escapeHtml(m.sender_name)} (${escapeHtml((m.sender_role || '').toUpperCase())})</b>
+            <span>${formatJam(m.dikirim_at)}</span>
+          </div>
+          <div class="admin-chat-text">${escapeHtml(m.pesan)}</div>
+        </div>
+      `;
+    }).join('');
+    msgBox.scrollTop = msgBox.scrollHeight;
+  }
+
+  async function loadChat(tokenOverride = '') {
+    const query = tokenOverride ? ('?token=' + encodeURIComponent(tokenOverride)) : '';
+    try {
+      const res = await fetch(indexUrl + query, {
+        headers: { 'Accept': 'application/json' }
+      });
+      if (!res.ok) {
+        setStatus('Gagal memuat chat (HTTP ' + res.status + ').');
+        return;
+      }
+      const data = await res.json();
+      isAdminView = !!data.is_admin;
+      activeToken = data.active_token || '';
+
+      if (isAdminView) {
+        if (namaWrap) namaWrap.style.display = 'none';
+        if (threadBar) threadBar.style.display = 'block';
+        if (threadSelect && Array.isArray(data.threads)) {
+          const currentVal = tokenOverride || activeToken;
+          threadSelect.innerHTML = data.threads.length
+            ? data.threads.map(t => `<option value="${escapeHtml(t.guest_token)}" ${t.guest_token === currentVal ? 'selected' : ''}>${escapeHtml(t.sender_name || 'Pelanggan')} (${escapeHtml((t.guest_token || '').slice(0, 6))})</option>`).join('')
+            : '<option value="">Belum ada chat pelanggan</option>';
+        }
+      } else {
+        if (namaWrap) namaWrap.style.display = 'block';
+        if (threadBar) threadBar.style.display = 'none';
+      }
+
+      renderMessages(data.messages || []);
+    } catch (_) {
+      setStatus('Koneksi ke server chat gagal.');
+    }
+  }
+
+  function openModal() {
+    setStatus('');
+    modal.style.display = 'flex';
+    loadChat(activeToken);
+    clearInterval(pollTimer);
+    pollTimer = setInterval(() => loadChat(activeToken), 5000);
+  }
+
+  function closeModal() {
+    modal.style.display = 'none';
+    clearInterval(pollTimer);
+  }
+
+  openBtns.forEach(btn => btn.addEventListener('click', openModal));
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  if (threadSelect) {
+    threadSelect.addEventListener('change', () => {
+      activeToken = threadSelect.value;
+      loadChat(activeToken);
+    });
+  }
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pesan = inputEl ? inputEl.value.trim() : '';
+      if (!pesan) {
+        setStatus('Tulis pesan terlebih dahulu.');
+        return;
+      }
+
+      if (sendBtn) sendBtn.disabled = true;
+      setStatus('Mengirim...', false);
+
+      try {
+        const res = await fetch(storeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': csrfToken,
+          },
+          body: JSON.stringify({
+            pesan,
+            nama: namaEl ? namaEl.value.trim() : '',
+            guest_token: activeToken,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          setStatus(data.message || ('Gagal mengirim (HTTP ' + res.status + '). Pastikan migrasi & route sudah ada.'));
+          return;
+        }
+
+        if (inputEl) inputEl.value = '';
+        setStatus('');
+        await loadChat(activeToken);
+      } catch (_) {
+        setStatus('Gagal menghubungi server saat mengirim pesan.');
+      } finally {
+        if (sendBtn) sendBtn.disabled = false;
+      }
+    });
+  }
+})();
+</script>
 </body>
 </html>

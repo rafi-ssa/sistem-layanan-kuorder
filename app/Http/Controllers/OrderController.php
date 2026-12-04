@@ -407,9 +407,9 @@ class OrderController extends Controller
 
     public function alihkan(Request $request, int $id)
     {
-        $user = $request->user();
-        $isAdmin = $this->hasAdminAccess($user);
-        $callerRider = $user ? Rider::where('user_id', $user->id)->first() : null;
+        if (! $this->hasAdminAccess($request->user())) {
+            abort(403, 'Hanya admin yang dapat mengalihkan order ke rider lain.');
+        }
 
         $data = $request->validate([
             'rider_id' => ['required', 'exists:riders,id'],
@@ -420,15 +420,10 @@ class OrderController extends Controller
         $alasan = trim((string) ($data['alasan'] ?? ''));
         $now = (int) round(microtime(true) * 1000);
 
-        $result = DB::transaction(function () use ($id, $newRiderId, $alasan, $now, $isAdmin, $callerRider) {
+        $result = DB::transaction(function () use ($id, $newRiderId, $alasan, $now) {
             $order = Order::where('id', $id)->lockForUpdate()->first();
             if (! $order) {
                 return [false, 'Order tidak ditemukan.', 404];
-            }
-
-            $isAssignedRider = $callerRider && (int) $order->rider_id === (int) $callerRider->id;
-            if (! $isAdmin && ! $isAssignedRider) {
-                return [false, 'Anda tidak memiliki izin mengalihkan order ini.', 403];
             }
 
             if (! in_array($order->status, ['baru', 'ditugaskan', 'jemput', 'diambil'], true)) {
@@ -444,11 +439,7 @@ class OrderController extends Controller
                 ? (Rider::find($order->rider_id)?->nama ?? 'Rider sebelumnya')
                 : 'Pool';
 
-            $prefix = $isAdmin
-                ? 'Dialihkan admin'
-                : 'Dialihkan oleh '.($callerRider?->nama ?? 'Rider');
-
-            $note = $prefix.' dari '.$oldRiderName.' ke '.$newRider->nama
+            $note = 'Dialihkan admin dari '.$oldRiderName.' ke '.$newRider->nama
                 .($alasan !== '' ? ': '.$alasan : '');
 
             $log = $order->log_waktu ?? [];
@@ -465,15 +456,8 @@ class OrderController extends Controller
             return [true, 'Order '.$order->kode.' berhasil dialihkan ke '.$newRider->nama.'.', 200];
         });
 
-        if ($result[2] === 403) {
-            abort(403, $result[1]);
-        }
         if ($result[2] === 404) {
             abort(404, $result[1]);
-        }
-
-        if ($result[0] && ! $isAdmin) {
-            return redirect()->route('kuorder.app', ['tab' => 'order'])->with('toast', $result[1]);
         }
 
         return redirect()->back()->with('toast', $result[1]);
