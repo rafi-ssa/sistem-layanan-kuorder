@@ -2,6 +2,37 @@
   Reguler mulai {{ $rp($tarif->jr_base ?? 10000) }} (s/d {{ $tarif->jr_base_km ?? 5 }} km) · Express mulai {{ $rp($tarif->je_base ?? 10000) }} (s/d {{ $tarif->je_base_km ?? 2 }} km) · Gratis beban s/d {{ $tarif->w_free ?? 10 }} kg. Tarif akhir dicek & dikonfirmasi admin.
 </div>
 
+<div id="mapsTarifConfig"
+  data-jr-base="{{ $tarif->jr_base ?? 10000 }}"
+  data-jr-base-km="{{ $tarif->jr_base_km ?? 5 }}"
+  data-jr-mid="{{ $tarif->jr_mid ?? 1000 }}"
+  data-jr-mid-km="{{ $tarif->jr_mid_km ?? 10 }}"
+  data-jr-far="{{ $tarif->jr_far ?? 500 }}"
+  data-je-base="{{ $tarif->je_base ?? 10000 }}"
+  data-je-base-km="{{ $tarif->je_base_km ?? 2 }}"
+  data-je-per="{{ $tarif->je_per ?? 2500 }}"
+  data-w-free="{{ $tarif->w_free ?? 10 }}"
+  data-w-step="{{ $tarif->w_step ?? 5 }}"
+  data-w-fee="{{ $tarif->w_fee ?? 3000 }}"
+  data-w-next="{{ $tarif->w_next ?? 3000 }}"
+  data-i-free="{{ $tarif->i_free ?? 5 }}"
+  data-i-fee="{{ $tarif->i_fee ?? 500 }}"
+  data-ex-titik="{{ $tarif->ex_titik ?? 8000 }}"
+  data-rg-pk-fee="{{ $tarif->rg_pk_fee ?? 3000 }}"
+  data-rg-pk-km="{{ $tarif->rg_pk_km ?? 3 }}"
+  data-rg-pk-per="{{ $tarif->rg_pk_per ?? 500 }}"
+  data-rg-pk-antar="{{ $tarif->rg_pk_antar ?? 10000 }}"
+  data-sh-tt-fee="{{ $tarif->sh_tt_fee ?? 5000 }}"
+  data-sh-tt-km="{{ $tarif->sh_tt_km ?? 3 }}"
+  data-sh-tt-per="{{ $tarif->sh_tt_per ?? 500 }}"
+  data-sh-tt-antar="{{ $tarif->sh_tt_antar ?? 10000 }}"
+  data-antar-km="{{ $tarif->antar_km ?? 20 }}"
+  data-kue="{{ $tarif->kue ?? 5000 }}"
+  data-kaca="{{ $tarif->kaca ?? 5000 }}"
+  data-cek-rute-url="{{ route('maps.cek_rute') }}"
+  data-csrf="{{ csrf_token() }}"
+  style="display:none"></div>
+
 <div class="card">
   <form id="pesanForm" method="POST" action="{{ route('orders.store') }}">
     @csrf
@@ -24,11 +55,33 @@
       </div>
       <label>Alamat penjemputan / toko</label>
       <textarea name="pAlamat" required placeholder="Jalan, nomor, RT/RW, patokan"></textarea>
+      <label>Link Google Maps titik jemput (opsional)</label>
+      <input name="pengirim_maps_url" type="url" placeholder="Tempel link Google Maps atau klik Generate otomatis">
+      <input type="hidden" name="pengirim_lat">
+      <input type="hidden" name="pengirim_lng">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+        <button type="button" data-gen-maps="pengirim" class="btn b-ghost b-sm">📍 Generate Link Maps</button>
+        <button type="button" data-gps-maps="pengirim" class="btn b-ghost b-sm">🎯 Pakai Lokasi Saya</button>
+        <a id="pMapsPreviewLink" href="#" target="_blank" rel="noopener" style="display:none;font-size:12px;font-weight:700;color:var(--brand-d);text-decoration:none">🗺️ Cek Titik Jemput</a>
+      </div>
+
       <label>Alamat pengantaran</label>
       <textarea name="rAlamat" required placeholder="Jalan, nomor, RT/RW, patokan"></textarea>
+      <label>Link Google Maps titik antar (opsional)</label>
+      <input name="penerima_maps_url" type="url" placeholder="Tempel link Google Maps atau klik Generate otomatis">
+      <input type="hidden" name="penerima_lat">
+      <input type="hidden" name="penerima_lng">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+        <button type="button" data-gen-maps="penerima" class="btn b-ghost b-sm">📍 Generate Link Maps</button>
+        <a id="rMapsPreviewLink" href="#" target="_blank" rel="noopener" style="display:none;font-size:12px;font-weight:700;color:var(--brand-d);text-decoration:none">🗺️ Cek Titik Antar</a>
+      </div>
 
-      <button type="button" id="btnHitungMaps" class="btn b-ghost" style="margin-top:10px">🗺️ Hitung Jarak & Ongkir Otomatis dari Peta</button>
-      <p id="mapsStatus" class="hint">Isi alamat jemput & antar lalu klik tombol di atas, atau isi km manual bila perlu.</p>
+      <div class="row2" style="margin-top:10px">
+        <button type="button" id="btnHitungMaps" class="btn b-ghost">🗺️ Cek Titik Maps & Ongkir</button>
+        <button type="button" id="btnGenerateAllMaps" class="btn b-ghost">⚡ Generate Semua Link</button>
+      </div>
+      <p id="mapsStatus" class="hint">Tempel link Google Maps atau isi alamat lalu klik tombol di atas untuk cek titik lokasi & jarak otomatis.</p>
+      <div id="mapsRoutePreview" style="margin-top:4px"></div>
 
       <div class="grid2">
         <div><label>Jarak perkiraan (km)</label><input name="jarak_km" type="number" step="0.1" min="0" value="0" placeholder="Contoh: 4.5"></div>
@@ -38,6 +91,14 @@
       <div class="grid2">
         <div><label>Alamat titik tambahan</label><input name="titik_alamat" placeholder="Opsional"></div>
         <div><label>Kontak / toko titik tambahan</label><input name="titik_kontak" placeholder="Opsional"></div>
+      </div>
+      <label>Link Google Maps titik tambahan (opsional)</label>
+      <input name="titik_maps_url" type="url" placeholder="Tempel link Google Maps titik tambahan">
+      <input type="hidden" name="titik_lat">
+      <input type="hidden" name="titik_lng">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+        <button type="button" data-gen-maps="titik" class="btn b-ghost b-sm">📍 Generate Link Titik Tambahan</button>
+        <a id="tMapsPreviewLink" href="#" target="_blank" rel="noopener" style="display:none;font-size:12px;font-weight:700;color:var(--brand-d);text-decoration:none">🗺️ Cek Titik Tambahan</a>
       </div>
     </fieldset>
 

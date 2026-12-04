@@ -41,30 +41,39 @@
           </div>
           <div class="fare">{{ $rp($hakRider) }}<div class="osub">Ongkir {{ $rp($o->ongkir) }}</div></div>
         </div>
-        <div class="route">
-          <div class="stop">
-            <div class="lb">Jemput · {{ $o->pengirim_area }}</div>
-            <div class="ad">{{ $o->pengirim_alamat }}</div>
-            <div class="nm">{{ $o->pengirim_nama }} · {{ $o->pengirim_hp }}</div>
-          </div>
-          <div class="stop drop">
-            <div class="lb">Antar · {{ $o->penerima_area }}</div>
-            <div class="ad">{{ $o->penerima_alamat }}</div>
-            <div class="nm">{{ $o->penerima_nama }} · {{ $o->penerima_hp }}</div>
-          </div>
-        </div>
+        @include('kuorder.partials.shared.order_locations', ['o' => $o, 'showContacts' => true])
         <div class="kv"><span>Barang / Berat</span><span>{{ $o->barang }} ({{ $o->berat_list ?? 1 }} kg)</span></div>
         <div class="kv"><span>Pembayaran</span><span>{{ $o->metode_bayar ?? 'Tunai' }} · {{ ($o->bayar ?? '') === 'lunas' ? 'Lunas' : 'Bayar di tujuan' }}</span></div>
         @if($tagihan > 0)<div class="kv"><span>Total ditalangi/ditagih</span><span>{{ $rp($tagihan) }}</span></div>@endif
         @if($o->toko)<div class="kv"><span>Toko belanja</span><span>{{ $o->toko }}</span></div>@endif
         @if($o->daftar_belanja)<div class="kv"><span>Daftar belanja</span><span>{!! nl2br(e($o->daftar_belanja)) !!}</span></div>@endif
         @if($o->titik_tambahan)<div class="kv"><span>Titik tambahan</span><span>{{ $o->titik_alamat }} ({{ $o->titik_km ?? 0 }} km)</span></div>@endif
+        @if($o->catatan_admin)<div class="notice" style="margin-top:8px">{{ $o->catatan_admin }}</div>@endif
         @if($o->catatan)<div class="notice" style="margin-top:8px">Catatan: {{ $o->catatan }}</div>@endif
 
         <div class="row2" style="margin-top:10px">
           <form method="POST" action="{{ route('orders.tolak', $o->id) }}">@csrf<button class="btn b-ghost">Tolak</button></form>
           <form method="POST" action="{{ route('orders.ambil', $o->id) }}">@csrf<button class="btn b-pri">Terima Order</button></form>
         </div>
+
+        @php
+          $otherRiders = $riders->where('id', '!=', $riderMe->id);
+        @endphp
+        @if($otherRiders->count())
+          <details style="margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:#FFF9F9">
+            <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--brand-d)">🔄 Alihkan ke Rider Lain</summary>
+            <form method="POST" action="{{ route('orders.alihkan', $o->id) }}" style="margin-top:8px">
+              @csrf
+              <select name="rider_id" required>
+                @foreach($otherRiders as $or)
+                  <option value="{{ $or->id }}">{{ $or->nama }} — {{ $or->kendaraan }} · {{ $or->area }} ({{ $or->online ? 'Online' : 'Offline' }})</option>
+                @endforeach
+              </select>
+              <input name="alasan" maxlength="250" placeholder="Alasan pengalihan (opsional)" style="margin-top:6px">
+              <button class="btn b-ghost" style="margin-top:6px">Alihkan Order</button>
+            </form>
+          </details>
+        @endif
       </div>
     @endforeach
   @endif
@@ -87,18 +96,7 @@
           <div class="fare">{{ $rp($hakRider) }}<div class="osub">Ongkir {{ $rp($o->ongkir) }}</div></div>
         </div>
 
-        <div class="route">
-          <div class="stop">
-            <div class="lb">Jemput · {{ $o->pengirim_area }}</div>
-            <div class="ad">{{ $o->pengirim_alamat }}</div>
-            <div class="nm">{{ $o->pengirim_nama }} · {{ $o->pengirim_hp }}</div>
-          </div>
-          <div class="stop drop">
-            <div class="lb">Antar · {{ $o->penerima_area }}</div>
-            <div class="ad">{{ $o->penerima_alamat }}</div>
-            <div class="nm">{{ $o->penerima_nama }} · {{ $o->penerima_hp }}</div>
-          </div>
-        </div>
+        @include('kuorder.partials.shared.order_locations', ['o' => $o, 'showContacts' => true])
 
         <div class="meta">
           <span class="pill p-gr">📦 {{ $o->barang }} ({{ $o->berat_list ?? 1 }} kg)</span>

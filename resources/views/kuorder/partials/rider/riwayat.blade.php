@@ -22,16 +22,7 @@
       </div>
     </div>
 
-    <div class="route">
-      <div class="stop">
-        <div class="lb">Jemput · {{ $o->pengirim_area }}</div>
-        <div class="ad">{{ $o->pengirim_alamat }}</div>
-      </div>
-      <div class="stop drop">
-        <div class="lb">Antar · {{ $o->penerima_area }}</div>
-        <div class="ad">{{ $o->penerima_alamat }}</div>
-      </div>
-    </div>
+    @include('kuorder.partials.shared.order_locations', ['o' => $o, 'showContacts' => false])
 
     <div class="kv"><span>Barang</span><span>{{ $o->barang }}</span></div>
     <div class="kv"><span>Ongkir / COD</span><span>{{ $rp($o->ongkir) }} / {{ $rp($o->cod ?? 0) }}</span></div>

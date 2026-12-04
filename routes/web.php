@@ -2,14 +2,15 @@
 
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\OrderChatController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\RiderController;
 use App\Http\Controllers\SettingController;
-use App\Http\Controllers\OrderChatController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [OrderController::class, 'index'])->name('kuorder.app');
 Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
+Route::post('/maps/cek-rute', [OrderController::class, 'cekRuteMaps'])->name('maps.cek_rute');
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login')->middleware('guest');
 Route::post('/login', [AuthController::class, 'login'])->middleware('guest');
@@ -24,6 +25,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/orders/{id}/kembalikan', [OrderController::class, 'kembalikan'])->name('orders.kembalikan');
     Route::post('/orders/{id}/batal', [OrderController::class, 'batalkan'])->name('orders.batal');
     Route::post('/orders/{id}/tugaskan', [OrderController::class, 'tugaskan'])->name('orders.tugaskan');
+    Route::post('/orders/{id}/alihkan', [OrderController::class, 'alihkan'])->name('orders.alihkan');
+    Route::post('/orders/{id}/edit-alamat', [OrderController::class, 'editAlamat'])->name('orders.edit_alamat');
     Route::post('/orders/{id}/sesuaikan-ongkir', [OrderController::class, 'sesuaikanOngkir'])->name('orders.sesuaikan_ongkir');
 
     Route::post('/rider/profile', [RiderController::class, 'saveProfile'])->name('rider.profile');

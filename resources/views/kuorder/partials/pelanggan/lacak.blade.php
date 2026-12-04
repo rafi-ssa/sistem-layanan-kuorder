@@ -44,18 +44,7 @@
       <span class="pill s-{{ $st }}">{{ $statusMap[$st] ?? $st }}</span>
     </div>
 
-    <div class="route">
-      <div class="stop">
-        <div class="lb">Jemput · {{ $found->pengirim_area }}</div>
-        <div class="ad">{{ $found->pengirim_alamat }}</div>
-        <div class="nm">{{ $found->pengirim_nama }} · {{ $found->pengirim_hp }}</div>
-      </div>
-      <div class="stop drop">
-        <div class="lb">Antar · {{ $found->penerima_area }}</div>
-        <div class="ad">{{ $found->penerima_alamat }}</div>
-        <div class="nm">{{ $found->penerima_nama }} · {{ $found->penerima_hp }}</div>
-      </div>
-    </div>
+    @include('kuorder.partials.shared.order_locations', ['o' => $found, 'showContacts' => true])
 
     @if($st === 'batal')
       <div class="notice">Dibatalkan: {{ $found->alasan_batal ?: '-' }}</div>
@@ -86,11 +75,11 @@
     @if(($found->cod ?? 0) > 0)
       <div class="kv"><span>COD barang</span><span>{{ $rp($found->cod) }}</span></div>
     @endif
-    @if($found->rider_id)
-      <div class="kv"><span>Rider</span><span>{{ $riderNama($found->rider_id) }}</span></div>
-    @endif
     @if($found->diterima_oleh)
       <div class="kv"><span>Diterima oleh</span><span>{{ $found->diterima_oleh }}</span></div>
+    @endif
+    @if($found->rider_id && ($assignedRider = $riders->get($found->rider_id)))
+      @include('kuorder.partials.shared.rider_profile_card', ['riderObj' => $assignedRider])
     @endif
 
     @if($found->foto_ambil || $found->foto_antar)

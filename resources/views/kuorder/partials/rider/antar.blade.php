@@ -9,9 +9,7 @@
     $tujuanHp = $o->status === 'jemput' ? $o->pengirim_hp : $o->penerima_hp;
     $waClean  = preg_replace('/^0/', '62', preg_replace('/\D/', '', $tujuanHp));
     $tagih    = ((int) ($o->cod ?? 0)) + (($o->bayar ?? '') === 'tunai_kurir' ? (int) ($o->ongkir ?? 0) : 0);
-    $mapsQuery = urlencode($o->status === 'jemput'
-      ? $o->pengirim_alamat . ' ' . $o->pengirim_area
-      : $o->penerima_alamat . ' ' . $o->penerima_area);
+    $targetMapsUrl = $o->status === 'jemput' ? $o->pengirimMapsUrl() : $o->penerimaMapsUrl();
   @endphp
   <div class="card">
     <div class="ohead">
@@ -22,18 +20,7 @@
       <div class="fare">{{ $rp($o->ongkir * $komisi / 100) }}</div>
     </div>
 
-    <div class="route">
-      <div class="stop">
-        <div class="lb">Jemput · {{ $o->pengirim_area }}</div>
-        <div class="ad">{{ $o->pengirim_alamat }}</div>
-        <div class="nm">{{ $o->pengirim_nama }} · {{ $o->pengirim_hp }}</div>
-      </div>
-      <div class="stop drop">
-        <div class="lb">Antar · {{ $o->penerima_area }}</div>
-        <div class="ad">{{ $o->penerima_alamat }}</div>
-        <div class="nm">{{ $o->penerima_nama }} · {{ $o->penerima_hp }}</div>
-      </div>
-    </div>
+    @include('kuorder.partials.shared.order_locations', ['o' => $o, 'showContacts' => true])
 
     <div class="kv"><span>Barang / Berat</span><span>{{ $o->barang }} ({{ $o->berat_list ?? 1 }} kg)</span></div>
     <div class="kv"><span>Cara bayar</span><span>{{ $o->metode_bayar ?? 'Tunai' }} ({{ ($o->bayar ?? '') === 'lunas' ? 'Lunas' : 'Bayar di tujuan' }})</span></div>
@@ -42,8 +29,8 @@
     @if($o->catatan)<div class="notice" style="margin-top:8px">Catatan: {{ $o->catatan }}</div>@endif
 
     <div class="links">
-      <a href="https://wa.me/{{ $waClean }}" target="_blank">💬 WhatsApp</a>
-      <a href="https://www.google.com/maps/search/?api=1&query={{ $mapsQuery }}" target="_blank">🗺️ Buka Maps</a>
+      <a href="https://wa.me/{{ $waClean }}" target="_blank" rel="noopener">💬 WhatsApp</a>
+      <a href="{{ $targetMapsUrl }}" target="_blank" rel="noopener">📍 Buka Titik {{ $o->status === 'jemput' ? 'Jemput' : 'Antar' }}</a>
     </div>
 
     @if($tagih > 0)
@@ -81,6 +68,31 @@
       <input type="hidden" name="alasan" value="Kendala di lapangan">
       <button class="btn b-bad">Batalkan order</button>
     </form>
+
+    @php
+      $otherRiders = $riders->where('id', '!=', $riderMe->id);
+    @endphp
+    <details style="margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:#FFF9F9">
+      <summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--brand-d)">🔄 Alihkan / Kembalikan Order</summary>
+      @if($otherRiders->count())
+        <form method="POST" action="{{ route('orders.alihkan', $o->id) }}" style="margin-top:8px">
+          @csrf
+          <label style="margin-top:4px">Alihkan langsung ke rider lain</label>
+          <select name="rider_id" required>
+            @foreach($otherRiders as $or)
+              <option value="{{ $or->id }}">{{ $or->nama }} — {{ $or->kendaraan }} · {{ $or->area }} ({{ $or->online ? 'Online' : 'Offline' }})</option>
+            @endforeach
+          </select>
+          <input name="alasan" maxlength="250" placeholder="Alasan pengalihan (opsional)" style="margin-top:6px">
+          <button class="btn b-ghost" style="margin-top:8px">Alihkan ke Rider</button>
+        </form>
+      @endif
+      <form method="POST" action="{{ route('orders.kembalikan', $o->id) }}" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line)">
+        @csrf
+        <input name="alasan" maxlength="250" placeholder="Alasan kembalikan ke admin (opsional)">
+        <button class="btn b-ghost" style="margin-top:6px">Kembalikan ke Pool / Admin</button>
+      </form>
+    </details>
 
     @include('kuorder.partials.shared.chat_box', ['foundOrOrder' => $o])
   </div>

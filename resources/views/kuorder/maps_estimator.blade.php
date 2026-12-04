@@ -8,17 +8,38 @@
   const rAreaEl = form.querySelector('[name="rArea"]');
   const pAlmtEl = form.querySelector('[name="pAlamat"]');
   const rAlmtEl = form.querySelector('[name="rAlamat"]');
+  const pUrlEl = form.querySelector('[name="pengirim_maps_url"]');
+  const rUrlEl = form.querySelector('[name="penerima_maps_url"]');
+  const pLatEl = form.querySelector('[name="pengirim_lat"]');
+  const pLngEl = form.querySelector('[name="pengirim_lng"]');
+  const rLatEl = form.querySelector('[name="penerima_lat"]');
+  const rLngEl = form.querySelector('[name="penerima_lng"]');
+
   const jarakEl = form.querySelector('[name="jarak_km"]');
   const titikOnEl = form.querySelector('[name="titik_tambahan"]');
   const titikAlmtEl = form.querySelector('[name="titik_alamat"]');
+  const titikUrlEl = form.querySelector('[name="titik_maps_url"]');
+  const titikLatEl = form.querySelector('[name="titik_lat"]');
+  const titikLngEl = form.querySelector('[name="titik_lng"]');
   const titikKmEl = form.querySelector('[name="titik_km"]');
+
   const beratEl = form.querySelector('[name="berat_list"]');
   const belanjaEl = form.querySelector('[name="daftar_belanja"]');
   const kueEl = form.querySelector('[name="is_kue"]');
   const kacaEl = form.querySelector('[name="is_kaca"]');
+
   const btnCalc = document.getElementById('btnHitungMaps');
+  const btnGenAll = document.getElementById('btnGenerateAllMaps');
   const statusEl = document.getElementById('mapsStatus');
   const previewEl = document.getElementById('estOngkirPreview');
+  const routePreviewEl = document.getElementById('mapsRoutePreview');
+
+  const pLinkEl = document.getElementById('pMapsPreviewLink');
+  const rLinkEl = document.getElementById('rMapsPreviewLink');
+  const tLinkEl = document.getElementById('tMapsPreviewLink');
+
+  const cekRuteUrl = cfg.dataset.cekRuteUrl || '';
+  const csrfToken = cfg.dataset.csrf || '';
 
   const num = (k, def) => {
     const v = parseInt(cfg.dataset[k] || '', 10);
@@ -64,6 +85,45 @@
     const a = cleanArea(pArea);
     const b = cleanArea(rArea);
     return AREA_FALLBACK_KM[`${a}|${b}`] ?? 5.0;
+  }
+
+  function buildSearchUrl(alamat, area, lat, lng) {
+    if (typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng)) {
+      return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+    }
+    const parts = [
+      (alamat || '').trim(),
+      cleanArea(area),
+      'Kalimantan Selatan',
+      'Indonesia',
+    ].filter(Boolean);
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(parts.join(', '));
+  }
+
+  function setPreviewLink(linkEl, url) {
+    if (!linkEl) return;
+    if (url && url.trim() !== '') {
+      linkEl.href = url.trim();
+      linkEl.style.display = 'inline-flex';
+    } else {
+      linkEl.style.display = 'none';
+    }
+  }
+
+  function syncPreviewLinks() {
+    setPreviewLink(pLinkEl, pUrlEl ? pUrlEl.value : '');
+    setPreviewLink(rLinkEl, rUrlEl ? rUrlEl.value : '');
+    setPreviewLink(tLinkEl, titikUrlEl ? titikUrlEl.value : '');
+  }
+
+  function haversineKm(a, b) {
+    const R = 6371;
+    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+    const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+    const s1 = Math.sin(dLat / 2);
+    const s2 = Math.sin(dLon / 2);
+    const h = s1 * s1 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * s2 * s2;
+    return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
   }
 
   function tarifJarak(km, isExpress) {
@@ -126,28 +186,29 @@
   }
 
   async function geocode(addr, area) {
-    const cleanAddr = (addr || '').split('\n')[0].replace(/km\s*\d+(\.\d+)?/i, '').trim();
+    const cleanAddr = (addr || '').split('\n')[0].replace(/\bkm\s*\d+(\.\d+)?\b/i, '').trim();
     const cleanKota = cleanArea(area);
-    const queries = [
-      [cleanAddr, cleanKota, 'Kalimantan Selatan', 'Indonesia'].filter(Boolean).join(', '),
-      [cleanKota, 'Kalimantan Selatan', 'Indonesia'].filter(Boolean).join(', '),
-    ];
+    if (!cleanAddr) return null;
 
-    for (const q of queries) {
-      try {
-        const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=' + encodeURIComponent(q);
-        const res = await fetchWithTimeout(url);
-        if (!res.ok) continue;
-        const data = await res.json();
-        if (Array.isArray(data) && data[0] && data[0].lat && data[0].lon) {
-          return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
-        }
-      } catch (_) {}
-    }
+    const q = [cleanAddr, cleanKota, 'Kalimantan Selatan', 'Indonesia'].filter(Boolean).join(', ');
+    try {
+      const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=' + encodeURIComponent(q);
+      const res = await fetchWithTimeout(url);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (Array.isArray(data) && data[0] && data[0].lat && data[0].lon) {
+        return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+      }
+    } catch (_) {}
+
     return null;
   }
 
-  async function osrmKm(a, b) {
+  async function osrmKm(a, b, pArea, rArea, sameAddress) {
+    if (!sameAddress && haversineKm(a, b) < 0.2) {
+      return fallbackKm(pArea, rArea);
+    }
+
     const url = `https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false`;
     const res = await fetchWithTimeout(url);
     if (!res.ok) throw new Error('osrm_http');
@@ -155,32 +216,154 @@
     if (!data.routes || !data.routes[0] || typeof data.routes[0].distance !== 'number') {
       throw new Error('osrm_empty');
     }
-    return Math.round((data.routes[0].distance / 1000) * 10) / 10;
+
+    const km = Math.round((data.routes[0].distance / 1000) * 10) / 10;
+    if (km <= 0 && !sameAddress) {
+      return fallbackKm(pArea, rArea);
+    }
+    return km;
   }
 
-  async function hitungMaps() {
+  function generateSingleField(target) {
+    if (target === 'pengirim') {
+      const addr = pAlmtEl ? pAlmtEl.value : '';
+      const area = pAreaEl ? pAreaEl.value : '';
+      if (!addr.trim()) {
+        if (statusEl) statusEl.textContent = 'Isi alamat penjemputan dulu sebelum generate link.';
+        return;
+      }
+      const lat = parseFloat(pLatEl && pLatEl.value);
+      const lng = parseFloat(pLngEl && pLngEl.value);
+      if (pUrlEl) pUrlEl.value = buildSearchUrl(addr, area, lat, lng);
+    } else if (target === 'penerima') {
+      const addr = rAlmtEl ? rAlmtEl.value : '';
+      const area = rAreaEl ? rAreaEl.value : '';
+      if (!addr.trim()) {
+        if (statusEl) statusEl.textContent = 'Isi alamat pengantaran dulu sebelum generate link.';
+        return;
+      }
+      const lat = parseFloat(rLatEl && rLatEl.value);
+      const lng = parseFloat(rLngEl && rLngEl.value);
+      if (rUrlEl) rUrlEl.value = buildSearchUrl(addr, area, lat, lng);
+    } else if (target === 'titik') {
+      const addr = titikAlmtEl ? titikAlmtEl.value : '';
+      const area = rAreaEl ? rAreaEl.value : '';
+      if (!addr.trim()) {
+        if (statusEl) statusEl.textContent = 'Isi alamat titik tambahan dulu sebelum generate link.';
+        return;
+      }
+      const lat = parseFloat(titikLatEl && titikLatEl.value);
+      const lng = parseFloat(titikLngEl && titikLngEl.value);
+      if (titikUrlEl) titikUrlEl.value = buildSearchUrl(addr, area, lat, lng);
+    }
+    syncPreviewLinks();
+  }
+
+  async function hitungMaps(forceGenLinks = false) {
     const pAlmt = pAlmtEl ? pAlmtEl.value.trim() : '';
     const rAlmt = rAlmtEl ? rAlmtEl.value.trim() : '';
+    const pArea = pAreaEl ? pAreaEl.value : '';
+    const rArea = rAreaEl ? rAreaEl.value : '';
+
     if (!pAlmt || !rAlmt) {
       if (statusEl) statusEl.textContent = 'Isi alamat penjemputan dan pengantaran dulu.';
       return;
     }
 
     if (btnCalc) btnCalc.disabled = true;
+    if (btnGenAll) btnGenAll.disabled = true;
     if (statusEl) statusEl.textContent = 'Menghitung jarak rute dari peta...';
 
     try {
-      const A = await geocode(pAlmt, pAreaEl ? pAreaEl.value : '');
-      const B = await geocode(rAlmt, rAreaEl ? rAreaEl.value : '');
+      if (forceGenLinks) {
+        if (pUrlEl) pUrlEl.value = buildSearchUrl(pAlmt, pArea);
+        if (rUrlEl) rUrlEl.value = buildSearchUrl(rAlmt, rArea);
+        if (titikAlmtEl && titikAlmtEl.value.trim() && titikUrlEl) {
+          titikUrlEl.value = buildSearchUrl(titikAlmtEl.value, rArea);
+        }
+        syncPreviewLinks();
+      }
+
+      if (cekRuteUrl) {
+        const res = await fetch(cekRuteUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': csrfToken,
+          },
+          body: JSON.stringify({
+            pAlamat: pAlmt,
+            pArea,
+            pMapsUrl: pUrlEl ? pUrlEl.value : '',
+            rAlamat: rAlmt,
+            rArea,
+            rMapsUrl: rUrlEl ? rUrlEl.value : '',
+            titikTambahan: !!(titikOnEl && titikOnEl.checked),
+            titikAlamat: titikAlmtEl ? titikAlmtEl.value : '',
+            titikMapsUrl: titikUrlEl ? titikUrlEl.value : '',
+            layanan: (form.querySelector('[name="layanan"]:checked') || {}).value || 'reguler',
+            berat_list: beratEl ? beratEl.value : '1',
+            daftar_belanja: belanjaEl ? belanjaEl.value : '',
+            is_kue: !!(kueEl && kueEl.checked),
+            is_kaca: !!(kacaEl && kacaEl.checked),
+            forceGenerate: !!forceGenLinks,
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.pengirim) {
+            if (pLatEl) pLatEl.value = data.pengirim.lat ?? '';
+            if (pLngEl) pLngEl.value = data.pengirim.lng ?? '';
+            if (forceGenLinks && pUrlEl && data.pengirim.maps_url) pUrlEl.value = data.pengirim.maps_url;
+          }
+          if (data.penerima) {
+            if (rLatEl) rLatEl.value = data.penerima.lat ?? '';
+            if (rLngEl) rLngEl.value = data.penerima.lng ?? '';
+            if (forceGenLinks && rUrlEl && data.penerima.maps_url) rUrlEl.value = data.penerima.maps_url;
+          }
+          if (data.titik) {
+            if (titikLatEl) titikLatEl.value = data.titik.lat ?? '';
+            if (titikLngEl) titikLngEl.value = data.titik.lng ?? '';
+            if (forceGenLinks && titikUrlEl && data.titik.maps_url) titikUrlEl.value = data.titik.maps_url;
+          }
+          if (typeof data.jarak_km === 'number' && jarakEl) {
+            jarakEl.value = data.jarak_km;
+          }
+          if (typeof data.titik_km === 'number' && titikKmEl && titikOnEl && titikOnEl.checked) {
+            titikKmEl.value = data.titik_km;
+          }
+          if (routePreviewEl && data.directions_url) {
+            routePreviewEl.innerHTML = `<a href="${data.directions_url}" target="_blank" rel="noopener" style="font-size:12.5px;font-weight:700;color:var(--brand-d);text-decoration:none">🧭 Cek Rute Terdeteksi di Google Maps</a>`;
+          }
+          syncPreviewLinks();
+          if (statusEl) {
+            statusEl.textContent = `Jarak rute otomatis: ${data.jarak_km} km (${data.method}) — akan dicek & dikonfirmasi admin.`;
+          }
+          return;
+        }
+      }
+
+      const sameAddress = pAlmt.toLowerCase() === rAlmt.toLowerCase() && cleanArea(pArea) === cleanArea(rArea);
+      const A = await geocode(pAlmt, pArea);
+      const B = await geocode(rAlmt, rArea);
 
       if (A && B) {
-        const km = await osrmKm(A, B);
+        if (pLatEl) pLatEl.value = A.lat;
+        if (pLngEl) pLngEl.value = A.lon;
+        if (rLatEl) rLatEl.value = B.lat;
+        if (rLngEl) rLngEl.value = B.lon;
+
+        const km = await osrmKm(A, B, pArea, rArea, sameAddress);
         if (jarakEl) jarakEl.value = km;
 
         if (titikOnEl && titikOnEl.checked && titikAlmtEl && titikAlmtEl.value.trim()) {
-          const C = await geocode(titikAlmtEl.value, rAreaEl ? rAreaEl.value : '');
-          if (C && titikKmEl) {
-            titikKmEl.value = await osrmKm(A, C);
+          const C = await geocode(titikAlmtEl.value, rArea);
+          if (C) {
+            if (titikLatEl) titikLatEl.value = C.lat;
+            if (titikLngEl) titikLngEl.value = C.lon;
+            if (titikKmEl) titikKmEl.value = await osrmKm(A, C, pArea, rArea, false);
           }
         }
 
@@ -188,27 +371,44 @@
           statusEl.textContent = `Jarak rute otomatis: ${km} km (akan dicek & dikonfirmasi admin).`;
         }
       } else {
-        const est = fallbackKm(pAreaEl ? pAreaEl.value : '', rAreaEl ? rAreaEl.value : '');
+        const est = fallbackKm(pArea, rArea);
         if (jarakEl) jarakEl.value = est;
         if (statusEl) {
           statusEl.textContent = `Alamat spesifik belum ketemu di peta, dipakai estimasi area ${est} km (bisa diubah manual & dicek admin).`;
         }
       }
     } catch (_) {
-      const est = fallbackKm(pAreaEl ? pAreaEl.value : '', rAreaEl ? rAreaEl.value : '');
+      const est = fallbackKm(pArea, rArea);
       if (jarakEl) jarakEl.value = est;
       if (statusEl) {
         statusEl.textContent = `Layanan peta sedang lambat/terbatas, diisi estimasi ${est} km (bisa diubah manual & dicek admin).`;
       }
     } finally {
       if (btnCalc) btnCalc.disabled = false;
+      if (btnGenAll) btnGenAll.disabled = false;
+      syncPreviewLinks();
       updatePreview();
     }
   }
 
-  if (btnCalc) btnCalc.addEventListener('click', hitungMaps);
+  form.querySelectorAll('[data-gen-maps]').forEach(btn => {
+    btn.addEventListener('click', () => generateSingleField(btn.dataset.genMaps));
+  });
+
+  if (btnGenAll) {
+    btnGenAll.addEventListener('click', () => hitungMaps(true));
+  }
+  if (btnCalc) {
+    btnCalc.addEventListener('click', () => hitungMaps(false));
+  }
+  if (pUrlEl) pUrlEl.addEventListener('input', syncPreviewLinks);
+  if (rUrlEl) rUrlEl.addEventListener('input', syncPreviewLinks);
+  if (titikUrlEl) titikUrlEl.addEventListener('input', syncPreviewLinks);
+
   form.addEventListener('input', updatePreview);
   form.addEventListener('change', updatePreview);
+
+  syncPreviewLinks();
   updatePreview();
 })();
 </script>
