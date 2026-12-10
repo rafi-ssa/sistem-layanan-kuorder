@@ -6,12 +6,16 @@
     'batal'   => $orders->where('status', 'batal'),
     default   => $orders->whereNotIn('status', ['selesai', 'batal']),
   };
+
+  $menungguCount = $orders->where('status', 'baru')->count();
+  $berjalanCount = $orders->whereIn('status', ['ditugaskan', 'jemput', 'diambil'])->count();
+  $riderOnlineCount = $riders->where('online', true)->count();
 @endphp
 
 <div class="stats s3">
-  <div class="stat"><div class="k">Menunggu</div><div class="v">{{ $orders->where('status', 'baru')->count() }}</div></div>
-  <div class="stat"><div class="k">Berjalan</div><div class="v">{{ $orders->whereIn('status', ['ditugaskan', 'jemput', 'diambil'])->count() }}</div></div>
-  <div class="stat"><div class="k">Rider online</div><div class="v">{{ $riders->where('online', true)->count() }}</div></div>
+  <div class="stat"><div class="k">Menunggu</div><div class="v">{{ $menungguCount }}</div></div>
+  <div class="stat"><div class="k">Berjalan</div><div class="v">{{ $berjalanCount }}</div></div>
+  <div class="stat"><div class="k">Rider online</div><div class="v">{{ $riderOnlineCount }}</div></div>
 </div>
 
 <div class="chips">
@@ -21,6 +25,9 @@
 </div>
 
 @forelse($filtered as $o)
+  @php
+    $otherRiders = $riders->where('id', '!=', $o->rider_id);
+  @endphp
   <div class="card">
     <div class="ohead">
       <div><div class="oid">{{ $o->kode }}</div><div class="osub">{{ $tgl($o->dibuat) }} {{ $jam($o->dibuat) }} · {{ strtoupper($o->layanan ?? 'reguler') }} · {{ $o->jarak_km ?? 0 }} km</div></div>
@@ -63,9 +70,6 @@
       </form>
     @endif
 
-    @php
-      $otherRiders = $riders->where('id', '!=', $o->rider_id);
-    @endphp
     @if(in_array($o->status, ['ditugaskan', 'jemput', 'diambil'], true) && $otherRiders->count())
       <details style="margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:#FFF9F9">
         <summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--brand-d)">🔄 Alihkan Order ke Rider Lain</summary>

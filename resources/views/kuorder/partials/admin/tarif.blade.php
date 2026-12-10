@@ -1,41 +1,158 @@
+<style>
+  .tarif-section {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .tarif-section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .tarif-heading {
+    font-weight: 600;
+    font-size: 13px;
+    margin-bottom: 8px;
+  }
+  .tarif-sub {
+    font-size: 12px;
+    color: var(--muted, #64748b);
+    margin-bottom: 8px;
+  }
+  .tarif-field {
+    margin-top: 8px;
+  }
+  .tarif-submit {
+    margin-top: 14px;
+  }
+</style>
+
 <div class="card">
   <form method="POST" action="{{ route('tarif.update') }}">
     @csrf
     @method('PUT')
-    <div class="grid2">
-      <div><label>Reguler dasar (Rp)</label><input name="jr_base" type="number" step="500" value="{{ $tarif->jr_base ?? 10000 }}"></div>
-      <div><label>Reguler dasar s/d (km)</label><input name="jr_base_km" type="number" min="1" value="{{ $tarif->jr_base_km ?? 5 }}"></div>
+
+    {{-- 1. TARIF JARAK: REGULER & EXPRESS --}}
+    <div class="tarif-section">
+      <div class="tarif-heading">Tarif Jarak · Reguler & Express</div>
+      <div class="tarif-sub">Atur tarif dasar, batas kilometer, dan tarif per kilometer untuk layanan Reguler dan Express.</div>
+
+      <div class="grid2">
+        <div>
+          <label>Reguler dasar (Rp)</label>
+          <input name="jr_base" type="number" step="500" min="0" value="{{ old('jr_base', $tarif->jr_base ?? 10000) }}">
+        </div>
+        <div>
+          <label>Reguler dasar s/d (km)</label>
+          <input name="jr_base_km" type="number" min="1" value="{{ old('jr_base_km', $tarif->jr_base_km ?? 5) }}">
+        </div>
+      </div>
+
+      <div class="grid2 tarif-field">
+        <div>
+          <label>Reguler menengah /km (Rp)</label>
+          <input name="jr_mid" type="number" step="500" min="0" value="{{ old('jr_mid', $tarif->jr_mid ?? 1000) }}">
+        </div>
+        <div>
+          <label>Batas km menengah</label>
+          <input name="jr_mid_km" type="number" min="1" value="{{ old('jr_mid_km', $tarif->jr_mid_km ?? 10) }}">
+        </div>
+      </div>
+
+      <div class="tarif-field">
+        <label>Reguler jauh /km (Rp)</label>
+        <input name="jr_far" type="number" step="500" min="0" value="{{ old('jr_far', $tarif->jr_far ?? 500) }}">
+      </div>
+
+      <div class="grid2 tarif-field">
+        <div>
+          <label>Express dasar (Rp)</label>
+          <input name="je_base" type="number" step="500" min="0" value="{{ old('je_base', $tarif->je_base ?? 10000) }}">
+        </div>
+        <div>
+          <label>Express dasar s/d (km)</label>
+          <input name="je_base_km" type="number" min="1" value="{{ old('je_base_km', $tarif->je_base_km ?? 2) }}">
+        </div>
+      </div>
+
+      <div class="tarif-field">
+        <label>Express /km setelahnya (Rp)</label>
+        <input name="je_per" type="number" step="500" min="0" value="{{ old('je_per', $tarif->je_per ?? 2500) }}">
+      </div>
     </div>
-    <div class="grid2">
-      <div><label>Reguler menengah /km (Rp)</label><input name="jr_mid" type="number" step="500" value="{{ $tarif->jr_mid ?? 1000 }}"></div>
-      <div><label>Batas km menengah</label><input name="jr_mid_km" type="number" min="1" value="{{ $tarif->jr_mid_km ?? 10 }}"></div>
+
+    {{-- 2. BIAYA BERAT & TAMBAHAN PAKET --}}
+    <div class="tarif-section">
+      <div class="tarif-heading">Biaya Berat & Tambahan Paket</div>
+      <div class="tarif-sub">Batas berat gratis, kelipatan biaya berat, serta biaya tambahan paket lanjutan.</div>
+
+      <div class="grid2">
+        <div>
+          <label>Gratis berat s/d (kg)</label>
+          <input name="w_free" type="number" min="0" value="{{ old('w_free', $tarif->w_free ?? 10) }}">
+        </div>
+        <div>
+          <label>Kelipatan berat (kg)</label>
+          <input name="w_step" type="number" min="1" value="{{ old('w_step', $tarif->w_step ?? 5) }}">
+        </div>
+      </div>
+
+      <div class="grid2 tarif-field">
+        <div>
+          <label>Biaya berat awal (Rp)</label>
+          <input name="w_fee" type="number" step="500" min="0" value="{{ old('w_fee', $tarif->w_fee ?? 3000) }}">
+        </div>
+        <div>
+          <label>Biaya paket berikut (Rp)</label>
+          <input name="w_next" type="number" step="500" min="0" value="{{ old('w_next', $tarif->w_next ?? 3000) }}">
+        </div>
+      </div>
     </div>
-    <div class="grid2">
-      <div><label>Reguler jauh /km (Rp)</label><input name="jr_far" type="number" step="500" value="{{ $tarif->jr_far ?? 500 }}"></div>
-      <div><label>Express dasar (Rp)</label><input name="je_base" type="number" step="500" value="{{ $tarif->je_base ?? 10000 }}"></div>
+
+    {{-- 3. BIAYA ITEM BELANJA & TITIK TAMBAHAN --}}
+    <div class="tarif-section">
+      <div class="tarif-heading">Biaya Item Belanja & Titik Tambahan</div>
+      <div class="tarif-sub">Batas item belanja gratis dan biaya tambahan jika melebihi batas atau ada titik tambahan.</div>
+
+      <div class="grid2">
+        <div>
+          <label>Gratis item belanja</label>
+          <input name="i_free" type="number" min="0" value="{{ old('i_free', $tarif->i_free ?? 5) }}">
+        </div>
+        <div>
+          <label>Biaya per item lebih (Rp)</label>
+          <input name="i_fee" type="number" step="500" min="0" value="{{ old('i_fee', $tarif->i_fee ?? 500) }}">
+        </div>
+      </div>
+
+      <div class="tarif-field">
+        <label>Biaya titik tambahan express (Rp)</label>
+        <input name="ex_titik" type="number" step="500" min="0" value="{{ old('ex_titik', $tarif->ex_titik ?? 8000) }}">
+      </div>
     </div>
-    <div class="grid2">
-      <div><label>Express dasar s/d (km)</label><input name="je_base_km" type="number" min="1" value="{{ $tarif->je_base_km ?? 2 }}"></div>
-      <div><label>Express /km setelahnya (Rp)</label><input name="je_per" type="number" step="500" value="{{ $tarif->je_per ?? 2500 }}"></div>
+
+    {{-- 4. PENANGANAN KHUSUS & BAGI HASIL RIDER --}}
+    <div class="tarif-section">
+      <div class="tarif-heading">Penanganan Khusus & Komisi Rider</div>
+      <div class="tarif-sub">Biaya ekstra untuk barang rentan serta persentase komisi rider.</div>
+
+      <div class="grid2">
+        <div>
+          <label>Tambahan kue / cake (Rp)</label>
+          <input name="kue" type="number" step="500" min="0" value="{{ old('kue', $tarif->kue ?? 5000) }}">
+        </div>
+        <div>
+          <label>Tambahan kaca / pecah (Rp)</label>
+          <input name="kaca" type="number" step="500" min="0" value="{{ old('kaca', $tarif->kaca ?? 5000) }}">
+        </div>
+      </div>
+
+      <div class="tarif-field">
+        <label>Bagi hasil rider (%)</label>
+        <input name="komisi" type="number" min="0" max="100" value="{{ old('komisi', $tarif->komisi ?? 80) }}">
+      </div>
     </div>
-    <div class="grid2">
-      <div><label>Gratis berat s/d (kg)</label><input name="w_free" type="number" min="0" value="{{ $tarif->w_free ?? 10 }}"></div>
-      <div><label>Kelipatan berat (kg)</label><input name="w_step" type="number" min="1" value="{{ $tarif->w_step ?? 5 }}"></div>
-    </div>
-    <div class="grid2">
-      <div><label>Biaya berat awal (Rp)</label><input name="w_fee" type="number" step="500" value="{{ $tarif->w_fee ?? 3000 }}"></div>
-      <div><label>Biaya paket berikut (Rp)</label><input name="w_next" type="number" step="500" value="{{ $tarif->w_next ?? 3000 }}"></div>
-    </div>
-    <div class="grid2">
-      <div><label>Gratis item belanja</label><input name="i_free" type="number" min="0" value="{{ $tarif->i_free ?? 5 }}"></div>
-      <div><label>Biaya per item lebih (Rp)</label><input name="i_fee" type="number" step="500" value="{{ $tarif->i_fee ?? 500 }}"></div>
-    </div>
-    <div class="grid2">
-      <div><label>Tambahan kue / cake (Rp)</label><input name="kue" type="number" step="500" value="{{ $tarif->kue ?? 5000 }}"></div>
-      <div><label>Tambahan kaca / pecah (Rp)</label><input name="kaca" type="number" step="500" value="{{ $tarif->kaca ?? 5000 }}"></div>
-    </div>
-    <label>Bagi hasil rider (%)</label>
-    <input name="komisi" type="number" min="0" max="100" value="{{ $tarif->komisi }}">
-    <button class="btn b-pri" style="margin-top:14px">Simpan tarif & kebijakan</button>
+
+    <button type="submit" class="btn b-pri tarif-submit">Simpan tarif & kebijakan</button>
   </form>
 </div>

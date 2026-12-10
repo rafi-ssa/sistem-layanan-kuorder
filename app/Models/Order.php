@@ -2,20 +2,76 @@
 
 namespace App\Models;
 
-use App\Services\MapsLinkService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Order extends Model
 {
-    protected $guarded = [];
+    protected $fillable = [
+        'kode',
+        'dibuat',
+        'sumber',
+        'layanan',
+        'jarak_km',
+        'berat_list',
+        'status',
+        'rider_id',
+        'dibuat_oleh',
+        'pengirim_nama',
+        'pengirim_hp',
+        'pengirim_area',
+        'pengirim_alamat',
+        'pengirim_maps_url',
+        'pengirim_lat',
+        'pengirim_lng',
+        'penerima_nama',
+        'penerima_hp',
+        'penerima_area',
+        'penerima_alamat',
+        'penerima_maps_url',
+        'penerima_lat',
+        'penerima_lng',
+        'barang',
+        'toko',
+        'daftar_belanja',
+        'estimasi_belanja',
+        'jika_kosong',
+        'is_kue',
+        'is_kaca',
+        'titik_tambahan',
+        'titik_alamat',
+        'titik_maps_url',
+        'titik_lat',
+        'titik_lng',
+        'titik_kontak',
+        'titik_km',
+        'rider_lat',
+        'rider_lng',
+        'rider_maps_url',
+        'rider_lokasi_update_at',
+        'catatan',
+        'cod',
+        'ongkir',
+        'ongkir_sistem',
+        'ongkir_dikonfirmasi',
+        'bayar',
+        'metode_bayar',
+        'kasir_metode',
+        'kasir_diterima',
+        'kasir_kembali',
+        'pendapatan_rider',
+        'diterima_oleh',
+        'foto_ambil',
+        'foto_antar',
+        'alasan_batal',
+        'catatan_admin',
+        'ditolak',
+        'log_waktu',
+    ];
 
     protected $casts = [
-        'log_waktu' => 'array',
-        'is_kue' => 'boolean',
-        'is_kaca' => 'boolean',
-        'titik_tambahan' => 'boolean',
-        'ongkir_dikonfirmasi' => 'boolean',
+        'dibuat' => 'integer',
         'jarak_km' => 'float',
         'titik_km' => 'float',
         'pengirim_lat' => 'float',
@@ -24,6 +80,22 @@ class Order extends Model
         'penerima_lng' => 'float',
         'titik_lat' => 'float',
         'titik_lng' => 'float',
+        'rider_lat' => 'float',
+        'rider_lng' => 'float',
+        'rider_lokasi_update_at' => 'integer',
+        'estimasi_belanja' => 'integer',
+        'is_kue' => 'boolean',
+        'is_kaca' => 'boolean',
+        'titik_tambahan' => 'boolean',
+        'ongkir_dikonfirmasi' => 'boolean',
+        'cod' => 'integer',
+        'ongkir' => 'integer',
+        'ongkir_sistem' => 'integer',
+        'kasir_diterima' => 'integer',
+        'kasir_kembali' => 'integer',
+        'pendapatan_rider' => 'integer',
+        'ditolak' => 'integer',
+        'log_waktu' => 'array',
     ];
 
     public function rider(): BelongsTo
@@ -31,67 +103,13 @@ class Order extends Model
         return $this->belongsTo(Rider::class);
     }
 
-    public function pengirimMapsUrl(): string
+    public function pembuat(): BelongsTo
     {
-        if (! empty($this->pengirim_maps_url)) {
-            return $this->pengirim_maps_url;
-        }
-
-        return app(MapsLinkService::class)->generateSearchUrl(
-            (string) $this->pengirim_alamat,
-            (string) $this->pengirim_area,
-            $this->pengirim_lat,
-            $this->pengirim_lng,
-        );
+        return $this->belongsTo(User::class, 'dibuat_oleh');
     }
 
-    public function penerimaMapsUrl(): string
+    public function messages(): HasMany
     {
-        if (! empty($this->penerima_maps_url)) {
-            return $this->penerima_maps_url;
-        }
-
-        return app(MapsLinkService::class)->generateSearchUrl(
-            (string) $this->penerima_alamat,
-            (string) $this->penerima_area,
-            $this->penerima_lat,
-            $this->penerima_lng,
-        );
-    }
-
-    public function titikMapsUrl(): ?string
-    {
-        if (! $this->titik_tambahan && empty($this->titik_alamat) && empty($this->titik_maps_url)) {
-            return null;
-        }
-
-        if (! empty($this->titik_maps_url)) {
-            return $this->titik_maps_url;
-        }
-
-        if (empty($this->titik_alamat)) {
-            return null;
-        }
-
-        return app(MapsLinkService::class)->generateSearchUrl(
-            (string) $this->titik_alamat,
-            (string) $this->penerima_area,
-            $this->titik_lat,
-            $this->titik_lng,
-        );
-    }
-
-    public function ruteMapsUrl(): string
-    {
-        return app(MapsLinkService::class)->generateDirectionsUrl(
-            (string) $this->pengirim_alamat,
-            (string) $this->pengirim_area,
-            $this->pengirim_lat,
-            $this->pengirim_lng,
-            (string) $this->penerima_alamat,
-            (string) $this->penerima_area,
-            $this->penerima_lat,
-            $this->penerima_lng,
-        );
+        return $this->hasMany(OrderMessage::class)->orderBy('dikirim_at');
     }
 }

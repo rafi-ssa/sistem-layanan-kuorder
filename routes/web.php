@@ -42,4 +42,6 @@ Route::middleware('auth')->group(function () {
 
     Route::post('/admin/users/{id}/verify', [AdminUserController::class, 'verify'])->name('admin.users.verify');
     Route::delete('/admin/users/{id}', [AdminUserController::class, 'reject'])->name('admin.users.reject');
+    Route::post('/admin/riders/{id}/verifikasi-dokumen', [RiderController::class, 'verifikasiDokumen'])
+    ->name('admin.riders.verifikasi_dokumen');
 });

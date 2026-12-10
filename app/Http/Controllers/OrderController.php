@@ -13,6 +13,7 @@ use App\Services\RiderBalanceService;
 use App\Services\TariffCalculatorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class OrderController extends Controller
 {
@@ -55,7 +56,36 @@ class OrderController extends Controller
 
         $adminEmails = array_map('strtolower', config('kuorder.admin_emails', []));
 
-        return $user->role === 'admin' || in_array(strtolower($user->email), $adminEmails, true);
+        return $user->role === 'admin' || in_array(strtolower((string) $user->email), $adminEmails, true);
+    }
+
+    private function hasStaffAccess(?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        return $this->hasAdminAccess($user) || $user->role === 'kasir';
+    }
+
+    private function cekBlokDokumenRider(Rider $rider): ?string
+    {
+        if (! method_exists($rider, 'evaluasiDokumen')) {
+            return null;
+        }
+
+        $eval = $rider->evaluasiDokumen();
+        if (! empty($eval['ditahan'])) {
+            $rider->update(['online' => false]);
+            $pesan = collect($eval['items'] ?? [])
+                ->where('level', 'ditahan')
+                ->pluck('pesan')
+                ->implode(' ');
+
+            return 'Akun rider ditahan sementara: '.($pesan ?: 'masa berlaku dokumen <= 7 hari atau sudah lewat.');
+        }
+
+        return null;
     }
 
     public function index(Request $request)
@@ -94,16 +124,50 @@ class OrderController extends Controller
         ];
         $tab = $request->query('tab', $defaultTabs[$role] ?? 'pesan');
         $filter = $request->query('filter', 'aktif');
-        $kodeCari = strtoupper(trim((string) $request->query('kode', $request->session()->get('ku_kode', ''))));
+
+        $kodeCari = '';
         if ($request->has('kode')) {
-            $request->session()->put('ku_kode', $kodeCari);
+            $kodeCari = strtoupper(trim((string) $request->query('kode', '')));
+            if ($kodeCari !== '') {
+                $request->session()->put('ku_kode', $kodeCari);
+            } else {
+                $request->session()->forget('ku_kode');
+            }
+        } elseif ($tab === 'lacak') {
+            $kodeCari = strtoupper(trim((string) $request->session()->get('ku_kode', '')));
         }
 
         $tarif = Setting::current();
-        $orders = Order::orderByDesc('dibuat')->limit(500)->get();
         $riders = Rider::all()->keyBy('id');
         $setorans = Setoran::orderByDesc('waktu')->limit(300)->get();
         $riderMe = $user ? Rider::where('user_id', $user->id)->first() : null;
+
+        $trackedOrder = null;
+        if ($tab === 'lacak' && $kodeCari !== '') {
+            $trackedOrder = Order::where('kode', $kodeCari)->first();
+        }
+
+        if (! $user) {
+            $orders = $trackedOrder ? collect([$trackedOrder]) : collect();
+        } elseif ($isAdmin || $role === 'kasir') {
+            $orders = Order::orderByDesc('dibuat')->limit(500)->get();
+        } elseif ($role === 'rider') {
+            $orders = $riderMe
+                ? Order::where(function ($q) use ($riderMe) {
+                    $q->where('rider_id', $riderMe->id)
+                        ->orWhere(function ($sub) {
+                            $sub->where('status', 'baru')->whereNull('rider_id');
+                        });
+                })->orderByDesc('dibuat')->limit(300)->get()
+                : collect();
+        } else {
+            $orders = Order::where(function ($q) use ($user, $trackedOrder) {
+                $q->where('dibuat_oleh', $user->id);
+                if ($trackedOrder) {
+                    $q->orWhere('id', $trackedOrder->id);
+                }
+            })->orderByDesc('dibuat')->limit(200)->get();
+        }
 
         $orderIds = $orders->pluck('id');
         $messagesByOrder = $orderIds->isNotEmpty()
@@ -137,6 +201,7 @@ class OrderController extends Controller
             'tab' => $tab,
             'filter' => $filter,
             'kodeCari' => $kodeCari,
+            'trackedOrder' => $trackedOrder,
             'tarif' => $tarif,
             'orders' => $orders,
             'riders' => $riders,
@@ -201,8 +266,7 @@ class OrderController extends Controller
         $setting = Setting::current();
         $user = $request->user();
         $sumber = $data['sumber'] ?? 'online';
-        $isStaffUser = $user && ($user->role === 'kasir' || $this->hasAdminAccess($user));
-        $isStaff = $isStaffUser && in_array($sumber, ['kasir', 'admin'], true);
+        $isStaff = $this->hasStaffAccess($user) && in_array($sumber, ['kasir', 'admin'], true);
         if (! $isStaff) {
             $sumber = 'online';
         }
@@ -300,7 +364,15 @@ class OrderController extends Controller
         }
 
         $barangLabel = trim($data['barang'] ?? '') ?: ($isBel ? (trim($data['toko'] ?? '') ?: 'Belanja') : 'Paket');
-        $assignedRiderId = ($isStaff && ! empty($data['rider_id'])) ? (int) $data['rider_id'] : null;
+        $assignedRiderId = null;
+        if ($isStaff && ! empty($data['rider_id'])) {
+            $calonRider = Rider::find((int) $data['rider_id']);
+            if ($calonRider && ($blok = $this->cekBlokDokumenRider($calonRider))) {
+                return redirect()->back()->with('toast', $blok);
+            }
+            $assignedRiderId = (int) $data['rider_id'];
+        }
+
         $logWaktu = ['baru' => $now];
         if ($assignedRiderId) {
             $logWaktu['ditugaskan'] = $now;
@@ -364,6 +436,10 @@ class OrderController extends Controller
 
     public function sesuaikanOngkir(Request $request, int $id)
     {
+        if (! $this->hasStaffAccess($request->user())) {
+            abort(403, 'Hanya admin atau kasir yang dapat menyesuaikan ongkir.');
+        }
+
         $data = $request->validate([
             'ongkir' => ['required', 'numeric', 'min:0'],
             'jarak_km' => ['nullable', 'numeric', 'min:0'],
@@ -390,6 +466,11 @@ class OrderController extends Controller
         }
 
         $data = $request->validate(['rider_id' => ['required', 'exists:riders,id']]);
+        $rider = Rider::findOrFail((int) $data['rider_id']);
+        if ($blok = $this->cekBlokDokumenRider($rider)) {
+            return redirect()->back()->with('toast', $blok);
+        }
+
         $order = Order::findOrFail($id);
         $now = (int) round(microtime(true) * 1000);
         $log = $order->log_waktu ?? [];
@@ -397,7 +478,7 @@ class OrderController extends Controller
 
         $order->update([
             'status' => 'ditugaskan',
-            'rider_id' => (int) $data['rider_id'],
+            'rider_id' => $rider->id,
             'catatan_admin' => null,
             'log_waktu' => $log,
         ]);
@@ -420,7 +501,12 @@ class OrderController extends Controller
         $alasan = trim((string) ($data['alasan'] ?? ''));
         $now = (int) round(microtime(true) * 1000);
 
-        $result = DB::transaction(function () use ($id, $newRiderId, $alasan, $now) {
+        $newRider = Rider::findOrFail($newRiderId);
+        if ($blok = $this->cekBlokDokumenRider($newRider)) {
+            return redirect()->back()->with('toast', $blok);
+        }
+
+        $result = DB::transaction(function () use ($id, $newRider, $alasan, $now) {
             $order = Order::where('id', $id)->lockForUpdate()->first();
             if (! $order) {
                 return [false, 'Order tidak ditemukan.', 404];
@@ -430,11 +516,10 @@ class OrderController extends Controller
                 return [false, 'Order yang sudah selesai atau dibatalkan tidak dapat dialihkan.', 200];
             }
 
-            if ((int) $order->rider_id === $newRiderId) {
+            if ((int) $order->rider_id === $newRider->id) {
                 return [false, 'Order sudah berada pada rider tersebut.', 200];
             }
 
-            $newRider = Rider::findOrFail($newRiderId);
             $oldRiderName = $order->rider_id
                 ? (Rider::find($order->rider_id)?->nama ?? 'Rider sebelumnya')
                 : 'Pool';
@@ -718,11 +803,60 @@ class OrderController extends Controller
         ];
     }
 
+    /**
+     * @return array{rider_lat: ?float, rider_lng: ?float, rider_maps_url: ?string, rider_lokasi_update_at: ?int}
+     */
+    private function extractRiderLocation(Request $request, Order $order, int $now): array
+    {
+        $lat = $request->filled('rider_lat') ? (float) $request->input('rider_lat') : null;
+        $lng = $request->filled('rider_lng') ? (float) $request->input('rider_lng') : null;
+        $rawUrl = trim((string) $request->input('rider_maps_url', ''));
+
+        if ($rawUrl !== '') {
+            $resolved = $this->mapsService->resolveAndExtractCoordinates($rawUrl, true);
+            $lat = $resolved['lat'] ?? $lat;
+            $lng = $resolved['lng'] ?? $lng;
+        }
+
+        if ($lat !== null && $lng !== null) {
+            $mapsUrl = $rawUrl !== ''
+                ? $rawUrl
+                : $this->mapsService->generateSearchUrl('Lokasi Rider '.$order->kode, $order->penerima_area ?? '', $lat, $lng);
+
+            return [
+                'rider_lat' => $lat,
+                'rider_lng' => $lng,
+                'rider_maps_url' => $mapsUrl,
+                'rider_lokasi_update_at' => $now,
+            ];
+        }
+
+        if ($rawUrl !== '') {
+            return [
+                'rider_lat' => $order->rider_lat,
+                'rider_lng' => $order->rider_lng,
+                'rider_maps_url' => $rawUrl,
+                'rider_lokasi_update_at' => $now,
+            ];
+        }
+
+        return [
+            'rider_lat' => $order->rider_lat,
+            'rider_lng' => $order->rider_lng,
+            'rider_maps_url' => $order->rider_maps_url,
+            'rider_lokasi_update_at' => $order->rider_lokasi_update_at,
+        ];
+    }
+
     public function ambil(Request $request, int $id)
     {
         $rider = Rider::where('user_id', $request->user()->id)->first();
         if (! $rider) {
             return redirect()->back()->with('toast', 'Profil rider belum ada.');
+        }
+
+        if ($blok = $this->cekBlokDokumenRider($rider)) {
+            return redirect()->back()->with('toast', $blok);
         }
 
         $now = (int) round(microtime(true) * 1000);
@@ -755,8 +889,12 @@ class OrderController extends Controller
 
     public function tolak(Request $request, int $id)
     {
-        $rider = Rider::where('user_id', $request->user()->id)->first();
-        $order = Order::where('id', $id)->where('rider_id', $rider?->id)->firstOrFail();
+        $rider = Rider::where('user_id', $request->user()->id)->firstOrFail();
+        $order = Order::where('id', $id)
+            ->where('rider_id', $rider->id)
+            ->where('status', 'ditugaskan')
+            ->firstOrFail();
+
         $order->update([
             'status' => 'baru',
             'rider_id' => null,
@@ -768,23 +906,33 @@ class OrderController extends Controller
 
     public function langkah(Request $request, int $id)
     {
-        $rider = Rider::where('user_id', $request->user()->id)->first();
+        $rider = Rider::where('user_id', $request->user()->id)->firstOrFail();
+        if ($blok = $this->cekBlokDokumenRider($rider)) {
+            return redirect()->back()->with('toast', $blok);
+        }
+
         $data = $request->validate([
             'status' => ['required', 'in:jemput,diambil'],
             'foto_ambil' => ['nullable', 'image', 'max:5120'],
+            'rider_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'rider_lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'rider_maps_url' => ['nullable', 'url', 'max:500'],
         ]);
-        $order = Order::where('id', $id)->where('rider_id', $rider?->id)->firstOrFail();
+        $order = Order::where('id', $id)->where('rider_id', $rider->id)->firstOrFail();
 
         $now = (int) round(microtime(true) * 1000);
         $log = $order->log_waktu ?? [];
         $log[$data['status']] = $now;
 
-        $update = [
+        $update = array_merge([
             'status' => $data['status'],
             'log_waktu' => $log,
-        ];
+        ], $this->extractRiderLocation($request, $order, $now));
 
         if ($request->hasFile('foto_ambil')) {
+            if ($order->foto_ambil) {
+                Storage::disk('public')->delete($order->foto_ambil);
+            }
             $update['foto_ambil'] = $request->file('foto_ambil')->store('order-bukti', 'public');
         }
 
@@ -795,13 +943,20 @@ class OrderController extends Controller
 
     public function selesaikan(Request $request, int $id)
     {
-        $rider = Rider::where('user_id', $request->user()->id)->first();
+        $rider = Rider::where('user_id', $request->user()->id)->firstOrFail();
+        if ($blok = $this->cekBlokDokumenRider($rider)) {
+            return redirect()->back()->with('toast', $blok);
+        }
+
         $request->validate([
             'diterima_oleh' => ['nullable', 'string', 'max:120'],
             'foto_antar' => ['nullable', 'image', 'max:5120'],
+            'rider_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'rider_lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'rider_maps_url' => ['nullable', 'url', 'max:500'],
         ]);
 
-        $order = Order::where('id', $id)->where('rider_id', $rider?->id)->firstOrFail();
+        $order = Order::where('id', $id)->where('rider_id', $rider->id)->firstOrFail();
 
         $setting = Setting::current();
         $komisi = min(100, max(0, (int) $setting->komisi));
@@ -810,14 +965,17 @@ class OrderController extends Controller
         $log['selesai'] = $now;
 
         $pendapatan = (int) round($order->ongkir * $komisi / 100);
-        $update = [
+        $update = array_merge([
             'status' => 'selesai',
             'pendapatan_rider' => $pendapatan,
             'diterima_oleh' => trim((string) $request->input('diterima_oleh', '')) ?: $order->penerima_nama,
             'log_waktu' => $log,
-        ];
+        ], $this->extractRiderLocation($request, $order, $now));
 
         if ($request->hasFile('foto_antar')) {
+            if ($order->foto_antar) {
+                Storage::disk('public')->delete($order->foto_antar);
+            }
             $update['foto_antar'] = $request->file('foto_antar')->store('order-bukti', 'public');
         }
 
@@ -829,8 +987,8 @@ class OrderController extends Controller
 
     public function kembalikan(Request $request, int $id)
     {
-        $rider = Rider::where('user_id', $request->user()->id)->first();
-        $order = Order::where('id', $id)->where('rider_id', $rider?->id)->firstOrFail();
+        $rider = Rider::where('user_id', $request->user()->id)->firstOrFail();
+        $order = Order::where('id', $id)->where('rider_id', $rider->id)->firstOrFail();
 
         if (! in_array($order->status, ['ditugaskan', 'jemput', 'diambil'], true)) {
             return redirect()->back()->with('toast', 'Order tidak dapat dikembalikan pada status ini.');
@@ -840,7 +998,7 @@ class OrderController extends Controller
         $order->update([
             'status' => 'baru',
             'rider_id' => null,
-            'catatan_admin' => 'Dikembalikan rider ('.($rider?->nama ?? 'Rider').'): '.($alasan !== '' ? $alasan : 'Tanpa keterangan'),
+            'catatan_admin' => 'Dikembalikan rider ('.$rider->nama.'): '.($alasan !== '' ? $alasan : 'Tanpa keterangan'),
         ]);
 
         return redirect()->route('kuorder.app', ['tab' => 'order'])
@@ -849,7 +1007,20 @@ class OrderController extends Controller
 
     public function batalkan(Request $request, int $id)
     {
+        $user = $request->user();
         $order = Order::findOrFail($id);
+
+        if (in_array($order->status, ['selesai', 'batal'], true)) {
+            return redirect()->back()->with('toast', 'Order sudah selesai atau dibatalkan.');
+        }
+
+        $rider = $user ? Rider::where('user_id', $user->id)->first() : null;
+        $isAssignedRider = $rider && (int) $order->rider_id === (int) $rider->id;
+
+        if (! $this->hasStaffAccess($user) && ! $isAssignedRider) {
+            abort(403, 'Anda tidak memiliki izin untuk membatalkan order ini.');
+        }
+
         $now = (int) round(microtime(true) * 1000);
         $log = $order->log_waktu ?? [];
         $log['batal'] = $now;

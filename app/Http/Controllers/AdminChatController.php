@@ -15,7 +15,7 @@ class AdminChatController extends Controller
         }
         $adminEmails = array_map('strtolower', config('kuorder.admin_emails', []));
 
-        return ($user->role ?? '') === 'admin' || in_array(strtolower($user->email ?? ''), $adminEmails, true);
+        return ($user->role ?? '') === 'admin' || in_array(strtolower((string) ($user->email ?? '')), $adminEmails, true);
     }
 
     private function getOrCreateGuestToken(Request $request): string
@@ -43,6 +43,10 @@ class AdminChatController extends Controller
                 ->get()
                 ->unique('guest_token')
                 ->values();
+
+            if ($selectedToken !== '' && ! $threads->contains('guest_token', $selectedToken)) {
+                $selectedToken = '';
+            }
 
             if ($selectedToken === '' && $threads->isNotEmpty()) {
                 $selectedToken = (string) $threads->first()->guest_token;
@@ -78,7 +82,7 @@ class AdminChatController extends Controller
         $data = $request->validate([
             'pesan' => ['required', 'string', 'max:1000'],
             'nama' => ['nullable', 'string', 'max:120'],
-            'guest_token' => ['nullable', 'string', 'max:64'],
+            'guest_token' => ['nullable', 'string', 'max:64', 'alpha_num'],
         ]);
 
         $user = $request->user();

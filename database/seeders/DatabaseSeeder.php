@@ -2,552 +2,969 @@
 
 namespace Database\Seeders;
 
+use App\Models\AdminChat;
 use App\Models\Order;
 use App\Models\OrderMessage;
 use App\Models\Rider;
-use App\Models\Setoran;
 use App\Models\Setting;
+use App\Models\Setoran;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $now = (int) round(microtime(true) * 1000);
-        $hour = 3600 * 1000;
-        $day = 24 * $hour;
+        $nowMs = (int) round(microtime(true) * 1000);
+        $hourMs = 3600 * 1000;
+        $dayMs = 24 * $hourMs;
 
-        // 1. Pengaturan Tarif & Komisi Operasional
-        Setting::updateOrCreate(
-            ['id' => 1],
-            [
-                'jr_base' => 10000,
-                'jr_base_km' => 5,
-                'jr_mid' => 1000,
-                'jr_mid_km' => 10,
-                'jr_far' => 500,
-                'je_base' => 10000,
-                'je_base_km' => 2,
-                'je_per' => 2500,
-                'w_free' => 10,
-                'w_step' => 5,
-                'w_fee' => 3000,
-                'w_next' => 3000,
-                'i_free' => 5,
-                'i_fee' => 500,
-                'kue' => 5000,
-                'kaca' => 5000,
-                'komisi' => 80,
-            ]
-        );
+        // 1. Pengaturan Tarif & Komisi (sesuai kolom migrasi settings)
+        $setting = Setting::current();
+        $setting->fill([
+            'dalam_kota' => 10000,
+            'bjb_mtp' => 15000,
+            'bjb_bjm' => 30000,
+            'mtp_bjm' => 25000,
+            'komisi' => 80,
+            'jr_base' => 10000,
+            'jr_base_km' => 5,
+            'jr_mid' => 1000,
+            'jr_mid_km' => 10,
+            'jr_far' => 500,
+            'je_base' => 10000,
+            'je_base_km' => 2,
+            'je_per' => 2500,
+            'w_free' => 10,
+            'w_step' => 5,
+            'w_fee' => 3000,
+            'w_next' => 3000,
+            'w_max' => 50,
+            'w_div' => 6000,
+            'i_free' => 5,
+            'i_fee' => 500,
+            'ex_titik' => 8000,
+            'rg_pk_fee' => 3000,
+            'rg_pk_km' => 3,
+            'rg_pk_per' => 500,
+            'rg_pk_antar' => 10000,
+            'sh_tt_fee' => 5000,
+            'sh_tt_km' => 3,
+            'sh_tt_per' => 500,
+            'sh_tt_antar' => 10000,
+            'antar_km' => 20,
+            'kue' => 5000,
+            'kaca' => 5000,
+        ]);
+        $setting->save();
 
-        // 2. Akun Pengguna (Admin, Kasir, Seller Kontrak, Rider, dan Pending)
-        $adminUser = User::updateOrCreate(
+        $komisiPersen = min(100, max(0, (int) ($setting->komisi ?? 80)));
+
+        // 2. Akun User
+        $admin = User::updateOrCreate(
             ['email' => 'admin@kuorder.id'],
             [
-                'name' => 'Admin Operasional Kuorder',
-                'password' => Hash::make('password123'),
+                'name' => 'Admin Kuorder',
+                'password' => Hash::make('password'),
                 'role' => 'admin',
                 'is_verified' => true,
             ]
         );
 
-        $kasirUser = User::updateOrCreate(
+        $kasir = User::updateOrCreate(
             ['email' => 'kasir@kuorder.id'],
             [
-                'name' => 'Nadia (Kasir Loket)',
-                'password' => Hash::make('password123'),
+                'name' => 'Kasir Loket Banjarbaru',
+                'password' => Hash::make('password'),
                 'role' => 'kasir',
                 'is_verified' => true,
             ]
         );
 
-        $sellerUser = User::updateOrCreate(
-            ['email' => 'seller@kuorder.id'],
+        $seller1 = User::updateOrCreate(
+            ['email' => 'seller1@kuorder.id'],
             [
-                'name' => 'Dapur & Toko Mitra Banjarbaru',
-                'password' => Hash::make('password123'),
+                'name' => 'Dapur Banjar Sejahtera',
+                'password' => Hash::make('password'),
                 'role' => 'seller',
                 'is_verified' => true,
             ]
         );
 
-        $rider1User = User::updateOrCreate(
+        $seller2 = User::updateOrCreate(
+            ['email' => 'seller2@kuorder.id'],
+            [
+                'name' => 'Toko Berkah Martapura',
+                'password' => Hash::make('password'),
+                'role' => 'seller',
+                'is_verified' => true,
+            ]
+        );
+
+        $seller3 = User::updateOrCreate(
+            ['email' => 'seller3@kuorder.id'],
+            [
+                'name' => 'Galeri Sasirangan BJM',
+                'password' => Hash::make('password'),
+                'role' => 'seller',
+                'is_verified' => true,
+            ]
+        );
+
+        $riderUser1 = User::updateOrCreate(
             ['email' => 'rider1@kuorder.id'],
             [
                 'name' => 'Rizky Pratama',
-                'password' => Hash::make('password123'),
+                'password' => Hash::make('password'),
                 'role' => 'rider',
                 'is_verified' => true,
             ]
         );
 
-        $rider2User = User::updateOrCreate(
+        $riderUser2 = User::updateOrCreate(
             ['email' => 'rider2@kuorder.id'],
             [
-                'name' => 'Fajar Hidayat',
-                'password' => Hash::make('password123'),
+                'name' => 'Fajar Nugroho',
+                'password' => Hash::make('password'),
                 'role' => 'rider',
                 'is_verified' => true,
             ]
         );
 
-        $rider3User = User::updateOrCreate(
+        $riderUser3 = User::updateOrCreate(
             ['email' => 'rider3@kuorder.id'],
             [
-                'name' => 'Bayu Saputra',
-                'password' => Hash::make('password123'),
+                'name' => 'Dimas Saputra',
+                'password' => Hash::make('password'),
                 'role' => 'rider',
                 'is_verified' => true,
             ]
         );
 
-        User::updateOrCreate(
-            ['email' => 'calon.rider@kuorder.id'],
-            [
-                'name' => 'Dimas Kurniawan',
-                'password' => Hash::make('password123'),
-                'role' => 'rider',
-                'is_verified' => false,
-            ]
-        );
+        // 3. Data Rider (Rider 1: Peringatan H-30, Rider 2: Ditahan H-7, Rider 3: Aman & Talangan Banyak)
+        $today = Carbon::today();
 
-        User::updateOrCreate(
-            ['email' => 'calon.seller@kuorder.id'],
-            [
-                'name' => 'Kopi & Roti Martapura',
-                'password' => Hash::make('password123'),
-                'role' => 'seller',
-                'is_verified' => false,
-            ]
-        );
-
-        // 3. Profil Rider Aktif
         $rider1 = Rider::updateOrCreate(
-            ['user_id' => $rider1User->id],
+            ['user_id' => $riderUser1->id],
             [
                 'nama' => 'Rizky Pratama',
-                'hp' => '081251001122',
+                'hp' => '08125501001',
                 'kendaraan' => 'Motor',
-                'plat' => 'DA 6412 BJI',
+                'plat' => 'DA 6102 BJB',
                 'area' => 'Banjarbaru',
                 'online' => true,
-                'daftar' => $now - (25 * $day),
-                'terakhir' => $now - (10 * 60 * 1000),
+                'daftar' => $nowMs - (60 * $dayMs),
+                'terakhir' => $nowMs - (10 * 60 * 1000),
+                'nik_ktp' => '6371041205980001',
+                'no_sim' => '980512630114',
+                'jenis_sim' => 'C',
+                'sim_berlaku_sampai' => $today->copy()->addDays(21)->toDateString(),
+                'no_stnk' => 'STNK-BJB-61029',
+                'stnk_berlaku_sampai' => $today->copy()->addMonths(8)->toDateString(),
+                'catatan_dokumen' => 'SIM akan diperpanjang bulan ini.',
+                'status_dokumen' => 'terverifikasi',
+                'catatan_admin_dokumen' => 'Dokumen lengkap. Segera perbarui SIM sebelum H-7.',
+                'dokumen_diverifikasi_at' => now()->subDays(5),
+                'dokumen_diverifikasi_oleh' => $admin->id,
             ]
         );
 
         $rider2 = Rider::updateOrCreate(
-            ['user_id' => $rider2User->id],
+            ['user_id' => $riderUser2->id],
             [
-                'nama' => 'Fajar Hidayat',
-                'hp' => '081348002233',
+                'nama' => 'Fajar Nugroho',
+                'hp' => '08134802002',
                 'kendaraan' => 'Motor',
-                'plat' => 'DA 5190 TAZ',
-                'area' => 'Banjarmasin',
-                'online' => true,
-                'daftar' => $now - (18 * $day),
-                'terakhir' => $now - (25 * 60 * 1000),
+                'plat' => 'DA 4890 MTP',
+                'area' => 'Martapura',
+                'online' => false,
+                'daftar' => $nowMs - (75 * $dayMs),
+                'terakhir' => $nowMs - (3 * $hourMs),
+                'nik_ktp' => '6303052108960004',
+                'no_sim' => '960821630229',
+                'jenis_sim' => 'C',
+                'sim_berlaku_sampai' => $today->copy()->addMonths(5)->toDateString(),
+                'no_stnk' => 'STNK-MTP-48901',
+                'stnk_berlaku_sampai' => $today->copy()->addDays(4)->toDateString(),
+                'catatan_dokumen' => 'Pajak STNK sedang diurus di Samsat.',
+                'status_dokumen' => 'ditolak',
+                'catatan_admin_dokumen' => 'STNK sisa 4 hari (batas tahan <= 7 hari). Akun ditahan sampai STNK diperbarui.',
+                'dokumen_diverifikasi_at' => now()->subDay(),
+                'dokumen_diverifikasi_oleh' => $admin->id,
             ]
         );
 
         $rider3 = Rider::updateOrCreate(
-            ['user_id' => $rider3User->id],
+            ['user_id' => $riderUser3->id],
             [
-                'nama' => 'Bayu Saputra',
-                'hp' => '085249003344',
-                'kendaraan' => 'Mobil',
-                'plat' => 'DA 1827 KAC',
-                'area' => 'Martapura',
-                'online' => false,
-                'daftar' => $now - (10 * $day),
-                'terakhir' => $now - (2 * $day),
+                'nama' => 'Dimas Saputra',
+                'hp' => '08115003003',
+                'kendaraan' => 'Motor',
+                'plat' => 'DA 3319 BJM',
+                'area' => 'Banjarbaru',
+                'online' => true,
+                'daftar' => $nowMs - (40 * $dayMs),
+                'terakhir' => $nowMs - (5 * 60 * 1000),
+                'nik_ktp' => '6371021503970008',
+                'no_sim' => '970315630331',
+                'jenis_sim' => 'C',
+                'sim_berlaku_sampai' => $today->copy()->addMonths(14)->toDateString(),
+                'no_stnk' => 'STNK-BJM-33190',
+                'stnk_berlaku_sampai' => $today->copy()->addMonths(11)->toDateString(),
+                'catatan_dokumen' => 'Dokumen aktif semua.',
+                'status_dokumen' => 'terverifikasi',
+                'catatan_admin_dokumen' => 'Dokumen valid dan aktif.',
+                'dokumen_diverifikasi_at' => now()->subDays(10),
+                'dokumen_diverifikasi_oleh' => $admin->id,
             ]
         );
 
-        // 4. Data Order Layanan Customer (Beragam Status, Layanan, & Area)
-        $ordersData = [
+        // 4. Histori Setoran Lama (batas periode berjalan)
+        Setoran::whereIn('rider_id', [$rider1->id, $rider2->id, $rider3->id])->delete();
+        $batasPeriode = $nowMs - (4 * $dayMs);
+
+        Setoran::create([
+            'rider_id' => $rider1->id,
+            'oleh_admin' => $admin->id,
+            'jumlah' => 112000,
+            'cod' => 100000,
+            'ongkir' => 40000,
+            'hak_rider' => 28000,
+            'jumlah_order' => 2,
+            'waktu' => $batasPeriode,
+            'sampai' => $batasPeriode,
+        ]);
+
+        Setoran::create([
+            'rider_id' => $rider3->id,
+            'oleh_admin' => $admin->id,
+            'jumlah' => 64000,
+            'cod' => 60000,
+            'ongkir' => 20000,
+            'hak_rider' => 16000,
+            'jumlah_order' => 1,
+            'waktu' => $batasPeriode,
+            'sampai' => $batasPeriode,
+        ]);
+
+        // 5. 18 Data Order Realistis (Modal Kantor vs Talangan Pribadi Rider)
+        $hasSumberModal = Schema::hasColumn('orders', 'sumber_modal');
+
+        $orderSpecs = [
+            // === RIDER 1 (Rizky Pratama): Campuran Modal Kantor & Talangan Pribadi Rider ===
             [
-                'kode' => 'KU1001A',
-                'dibuat' => $now - (3 * $hour),
+                'kode' => 'KUSEED101',
+                'dibuat' => $nowMs - (72 * $hourMs),
+                'selesai_at' => $nowMs - (71 * $hourMs),
                 'sumber' => 'online',
                 'layanan' => 'reguler',
-                'jarak_km' => 4.8,
-                'berat_list' => '2',
+                'jarak_km' => 4.2,
                 'status' => 'selesai',
-                'dibuat_oleh' => $sellerUser->id,
                 'rider_id' => $rider1->id,
-                'pengirim_nama' => 'Toko Kue Mama Banjarbaru',
-                'pengirim_hp' => '08115011221',
+                'dibuat_oleh' => $seller1->id,
+                'pengirim_nama' => 'Dapur Banjar Sejahtera',
+                'pengirim_hp' => '08125101101',
                 'pengirim_area' => 'Banjarbaru',
-                'pengirim_alamat' => 'Jl. Panglima Batur No. 14, Loktabat Utara',
-                'pengirim_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.440452,114.832110',
-                'pengirim_lat' => -3.440452,
-                'pengirim_lng' => 114.832110,
-                'penerima_nama' => 'Siti Rahmah',
-                'penerima_hp' => '08125533441',
+                'pengirim_alamat' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
+                'pengirim_lat' => -3.4421500,
+                'pengirim_lng' => 114.8312400,
+                'penerima_nama' => 'Budi Santoso',
+                'penerima_hp' => '08125101999',
                 'penerima_area' => 'Banjarbaru',
-                'penerima_alamat' => 'Komp. Griya Pesona Bhayangkara Blok C5, Guntung Manggis',
-                'penerima_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.462310,114.801240',
-                'penerima_lat' => -3.462310,
-                'penerima_lng' => 114.801240,
-                'barang' => 'Box Kue Bolu & Brownies',
-                'is_kue' => true,
-                'is_kaca' => false,
-                'catatan' => 'Jangan ditumpuk barang berat, hubungi WA saat sampai gerbang.',
-                'cod' => 0,
+                'penerima_alamat' => 'Jl. Panglima Batur No. 18, Banjarbaru',
+                'penerima_lat' => -3.4389100,
+                'penerima_lng' => 114.8510200,
+                'barang' => 'Paket Nasi Kotak (15 pcs)',
+                'cod' => 150000,
+                'sumber_modal' => 'kantor', // Modal/titipan kantor -> wajib disetor rider
                 'ongkir' => 15000,
-                'ongkir_sistem' => 15000,
-                'ongkir_dikonfirmasi' => true,
-                'pendapatan_rider' => 12000,
-                'diterima_oleh' => 'Siti Rahmah',
-                'bayar' => 'lunas',
-                'metode_bayar' => 'QRIS',
-                'log_waktu' => [
-                    'baru' => $now - (3 * $hour),
-                    'ditugaskan' => $now - (2 * $hour) - (50 * 60 * 1000),
-                    'jemput' => $now - (2 * $hour) - (35 * 60 * 1000),
-                    'diambil' => $now - (2 * $hour) - (15 * 60 * 1000),
-                    'selesai' => $now - (1 * $hour) - (45 * 60 * 1000),
-                ],
-            ],
-            [
-                'kode' => 'KU1002B',
-                'dibuat' => $now - (2 * $hour),
-                'sumber' => 'online',
-                'layanan' => 'express_belanja',
-                'jarak_km' => 6.4,
-                'berat_list' => '3',
-                'status' => 'diambil',
-                'dibuat_oleh' => null,
-                'rider_id' => $rider1->id,
-                'pengirim_nama' => 'Aulia Putri',
-                'pengirim_hp' => '08215499881',
-                'pengirim_area' => 'Banjarbaru',
-                'pengirim_alamat' => 'Jl. A. Yani Km 33.5, Komet',
-                'pengirim_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.445120,114.828900',
-                'pengirim_lat' => -3.445120,
-                'pengirim_lng' => 114.828900,
-                'penerima_nama' => 'Aulia Putri',
-                'penerima_hp' => '08215499881',
-                'penerima_area' => 'Banjarbaru',
-                'penerima_alamat' => 'Jl. Trikora No. 88, Landasan Ulin Tengah',
-                'penerima_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.457880,114.775120',
-                'penerima_lat' => -3.457880,
-                'penerima_lng' => 114.775120,
-                'barang' => 'Belanja Bahan Masak & Minuman',
-                'toko' => 'Swalayan Mitra Banjarbaru',
-                'daftar_belanja' => "Beras 2kg\nMinyak goreng pouch 1L\nTelur ayam 1kg\nGula pasir 1kg",
-                'estimasi_belanja' => 85000,
-                'jika_kosong' => 'Hubungi customer lewat chat/WA',
-                'catatan' => 'Nota belanja difoto dan ditagihkan ke penerima.',
-                'cod' => 85000,
-                'ongkir' => 20500,
-                'ongkir_sistem' => 20500,
-                'ongkir_dikonfirmasi' => true,
                 'bayar' => 'tunai_kurir',
-                'metode_bayar' => 'Bayar di tujuan',
-                'log_waktu' => [
-                    'baru' => $now - (2 * $hour),
-                    'jemput' => $now - (1 * $hour) - (40 * 60 * 1000),
-                    'diambil' => $now - (1 * $hour) - (10 * 60 * 1000),
-                ],
+                'metode_bayar' => 'Tunai',
+                'diterima_oleh' => 'Budi Santoso',
             ],
             [
-                'kode' => 'KU1003C',
-                'dibuat' => $now - (90 * 60 * 1000),
-                'sumber' => 'online',
-                'layanan' => 'express',
-                'jarak_km' => 12.5,
-                'berat_list' => '1.5',
-                'status' => 'jemput',
-                'dibuat_oleh' => null,
-                'rider_id' => $rider2->id,
-                'pengirim_nama' => 'Budi Santoso',
-                'pengirim_hp' => '08534877661',
-                'pengirim_area' => 'Banjarmasin',
-                'pengirim_alamat' => 'Jl. Pangeran Antasari No. 41, Banjarmasin Tengah',
-                'pengirim_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.324910,114.594120',
-                'pengirim_lat' => -3.324910,
-                'pengirim_lng' => 114.594120,
-                'penerima_nama' => 'Hendra Wijaya',
-                'penerima_hp' => '08135122990',
-                'penerima_area' => 'Sekitarnya (Gambut, Landasan Ulin, Kertak Hanyar, dll.)',
-                'penerima_alamat' => 'Jl. A. Yani Km 11.5, Kertak Hanyar',
-                'penerima_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.388740,114.661230',
-                'penerima_lat' => -3.388740,
-                'penerima_lng' => 114.661230,
-                'barang' => 'Dokumen Kontrak & Flashdisk',
-                'catatan' => 'Segera antar sebelum jam tutup kantor.',
-                'cod' => 0,
-                'ongkir' => 36250,
-                'ongkir_sistem' => 36250,
-                'ongkir_dikonfirmasi' => true,
-                'bayar' => 'lunas',
-                'metode_bayar' => 'Transfer',
-                'log_waktu' => [
-                    'baru' => $now - (90 * 60 * 1000),
-                    'ditugaskan' => $now - (75 * 60 * 1000),
-                    'jemput' => $now - (55 * 60 * 1000),
-                ],
-            ],
-            [
-                'kode' => 'KU1004D',
-                'dibuat' => $now - (45 * 60 * 1000),
-                'sumber' => 'online',
-                'layanan' => 'reguler',
-                'jarak_km' => 7.2,
-                'berat_list' => '4',
-                'status' => 'ditugaskan',
-                'dibuat_oleh' => $sellerUser->id,
-                'rider_id' => $rider1->id,
-                'pengirim_nama' => 'Dapur & Toko Mitra Banjarbaru',
-                'pengirim_hp' => '08115011222',
-                'pengirim_area' => 'Banjarbaru',
-                'pengirim_alamat' => 'Jl. RO Ulin No. 19, Banjarbaru Selatan',
-                'pengirim_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.451980,114.835410',
-                'pengirim_lat' => -3.451980,
-                'pengirim_lng' => 114.835410,
-                'penerima_nama' => 'Rina Marlina',
-                'penerima_hp' => '08524911882',
-                'penerima_area' => 'Martapura',
-                'penerima_alamat' => 'Jl. Sekumpul Ujung Gang Melati No. 7, Martapura',
-                'penerima_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.418910,114.855420',
-                'penerima_lat' => -3.418910,
-                'penerima_lng' => 114.855420,
-                'barang' => 'Toples Sambal & Kerupuk',
-                'is_kaca' => true,
-                'catatan' => 'Ada toples kaca, mohon hati-hati di jalan berlubang.',
-                'cod' => 65000,
-                'ongkir' => 17200,
-                'ongkir_sistem' => 17200,
-                'ongkir_dikonfirmasi' => true,
-                'bayar' => 'tunai_kurir',
-                'metode_bayar' => 'Bayar di tujuan',
-                'log_waktu' => [
-                    'baru' => $now - (45 * 60 * 1000),
-                    'ditugaskan' => $now - (25 * 60 * 1000),
-                ],
-            ],
-            [
-                'kode' => 'KU1005E',
-                'dibuat' => $now - (20 * 60 * 1000),
+                'kode' => 'KUSEED102',
+                'dibuat' => $nowMs - (65 * $hourMs),
+                'selesai_at' => $nowMs - (64 * $hourMs),
                 'sumber' => 'online',
                 'layanan' => 'shop',
                 'jarak_km' => 5.1,
-                'berat_list' => '2',
-                'status' => 'baru',
-                'dibuat_oleh' => null,
-                'rider_id' => null,
-                'pengirim_nama' => 'Mochammad Rizky',
-                'pengirim_hp' => '08125166778',
-                'pengirim_area' => 'Banjarbaru',
-                'pengirim_alamat' => 'Jl. Karang Anyar 1 No. 22, Loktabat Selatan',
-                'pengirim_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.459120,114.821350',
-                'pengirim_lat' => -3.459120,
-                'pengirim_lng' => 114.821350,
-                'penerima_nama' => 'Mochammad Rizky',
-                'penerima_hp' => '08125166778',
-                'penerima_area' => 'Banjarbaru',
-                'penerima_alamat' => 'Jl. Karang Anyar 1 No. 22, Loktabat Selatan',
-                'penerima_maps_url' => 'https://www.google.com/maps/search/?api=1&query=-3.459120,114.821350',
-                'penerima_lat' => -3.459120,
-                'penerima_lng' => 114.821350,
-                'barang' => 'Belanja Apotek & Kebutuhan Harian',
-                'toko' => 'Apotek & Minimarket A. Yani Km 35',
-                'daftar_belanja' => "Madu murni 1 botol\nVitamin C\nTisu wajah 2 pack",
-                'estimasi_belanja' => 92000,
-                'jika_kosong' => 'Ambil merek sejenis',
-                'catatan' => 'Rumah pagar hitam.',
-                'cod' => 92000,
-                'ongkir' => 11000,
-                'ongkir_sistem' => 11000,
-                'ongkir_dikonfirmasi' => true,
-                'bayar' => 'tunai_kurir',
-                'metode_bayar' => 'Bayar di tujuan',
-                'log_waktu' => [
-                    'baru' => $now - (20 * 60 * 1000),
-                ],
-            ],
-            [
-                'kode' => 'KU1006F',
-                'dibuat' => $now - (1 * $day) - (2 * $hour),
-                'sumber' => 'kasir',
-                'layanan' => 'reguler',
-                'jarak_km' => 8.5,
-                'berat_list' => '5',
                 'status' => 'selesai',
-                'dibuat_oleh' => $kasirUser->id,
-                'rider_id' => $rider2->id,
-                'pengirim_nama' => 'Toko Elektronik Jaya',
-                'pengirim_hp' => '08115090123',
-                'pengirim_area' => 'Banjarmasin',
-                'pengirim_alamat' => 'Jl. Lambung Mangkurat No. 55, Banjarmasin',
-                'penerima_nama' => 'Dewi Lestari',
-                'penerima_hp' => '08534912345',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Toko Berkah Martapura',
+                'pengirim_hp' => '08134801102',
+                'pengirim_area' => 'Martapura',
+                'pengirim_alamat' => 'Jl. Menteri Empat, Martapura',
+                'pengirim_lat' => -3.4125100,
+                'pengirim_lng' => 114.8489200,
+                'penerima_nama' => 'Hendra Wijaya',
+                'penerima_hp' => '08134801777',
                 'penerima_area' => 'Banjarbaru',
-                'penerima_alamat' => 'Jl. Mistar Cokrokusumo No. 102, Cempaka',
-                'barang' => 'Kipas Angin Meja & Kabel Roll',
-                'catatan' => 'Order masuk via kasir loket.',
-                'cod' => 0,
-                'ongkir' => 18500,
-                'ongkir_sistem' => 18500,
-                'ongkir_dikonfirmasi' => true,
-                'pendapatan_rider' => 14800,
-                'diterima_oleh' => 'Dewi Lestari',
-                'bayar' => 'lunas',
+                'penerima_alamat' => 'Jl. Trikora, Banjarbaru',
+                'penerima_lat' => -3.4310400,
+                'penerima_lng' => 114.8287300,
+                'barang' => 'Belanja Bahan Kue & Mentega',
+                'toko' => 'TB Sumber Rezeki',
+                'estimasi_belanja' => 85000,
+                'cod' => 85000,
+                'sumber_modal' => 'rider', // Kurir nalangin pakai uang sendiri, dibayar tunai oleh penerima
+                'ongkir' => 20000,
+                'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
-                'kasir_metode' => 'Tunai',
-                'kasir_diterima' => 20000,
-                'kasir_kembali' => 1500,
-                'log_waktu' => [
-                    'baru' => $now - (1 * $day) - (2 * $hour),
-                    'ditugaskan' => $now - (1 * $day) - (1 * $hour) - (45 * 60 * 1000),
-                    'jemput' => $now - (1 * $day) - (1 * $hour) - (20 * 60 * 1000),
-                    'diambil' => $now - (1 * $day) - (50 * 60 * 1000),
-                    'selesai' => $now - (1 * $day) - (15 * 60 * 1000),
-                ],
+                'diterima_oleh' => 'Hendra Wijaya',
             ],
             [
-                'kode' => 'KU1007G',
-                'dibuat' => $now - (2 * $day),
-                'sumber' => 'online',
+                'kode' => 'KUSEED103',
+                'dibuat' => $nowMs - (52 * $hourMs),
+                'selesai_at' => $nowMs - (51 * $hourMs),
+                'sumber' => 'kasir',
                 'layanan' => 'express',
-                'jarak_km' => 5.4,
-                'berat_list' => '1',
-                'status' => 'batal',
-                'dibuat_oleh' => null,
-                'rider_id' => $rider3->id,
-                'pengirim_nama' => 'Yusuf Hakim',
-                'pengirim_hp' => '08125199001',
-                'pengirim_area' => 'Martapura',
-                'pengirim_alamat' => 'Jl. Menteri Empat No. 12, Martapura',
-                'penerima_nama' => 'Lina Anggraini',
-                'penerima_hp' => '08215400119',
+                'jarak_km' => 6.0,
+                'status' => 'selesai',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $kasir->id,
+                'pengirim_nama' => 'Loket Kasir Banjarbaru',
+                'pengirim_hp' => '08125100000',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. Mistar Cokrokusumo, Banjarbaru',
+                'pengirim_lat' => -3.4578200,
+                'pengirim_lng' => 114.8195100,
+                'penerima_nama' => 'Siti Aminah',
+                'penerima_hp' => '08125102888',
                 'penerima_area' => 'Banjarbaru',
-                'penerima_alamat' => 'Jl. Pangeran Suriansyah No. 30, Banjarbaru',
-                'barang' => 'Undangan Cetak',
-                'alasan_batal' => 'Pengirim membatalkan karena jadwal acara digeser.',
+                'penerima_alamat' => 'Komp. Griya Pesona Bhayangkara, Banjarbaru',
+                'penerima_lat' => -3.4491200,
+                'penerima_lng' => 114.8442100,
+                'barang' => 'Dokumen Kontrak & Parcel',
                 'cod' => 0,
-                'ongkir' => 18500,
-                'ongkir_sistem' => 18500,
-                'ongkir_dikonfirmasi' => true,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 20000,
+                'bayar' => 'lunas',
+                'metode_bayar' => 'Transfer',
+                'kasir_metode' => 'Transfer',
+                'kasir_diterima' => 20000,
+                'kasir_kembali' => 0,
+                'diterima_oleh' => 'Siti Aminah',
+            ],
+            [
+                'kode' => 'KUSEED104',
+                'dibuat' => $nowMs - (40 * $hourMs),
+                'selesai_at' => $nowMs - (39 * $hourMs),
+                'sumber' => 'online',
+                'layanan' => 'reguler',
+                'jarak_km' => 3.5,
+                'status' => 'selesai',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $seller1->id,
+                'pengirim_nama' => 'Dapur Banjar Sejahtera',
+                'pengirim_hp' => '08125101101',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. A. Yani Km 33, Banjarbaru',
+                'pengirim_lat' => -3.4421500,
+                'pengirim_lng' => 114.8312400,
+                'penerima_nama' => 'Rina Marlina',
+                'penerima_hp' => '08125104111',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. RO Ulin, Banjarbaru',
+                'penerima_lat' => -3.4461000,
+                'penerima_lng' => 114.8265000,
+                'barang' => 'Snack Box Rapat',
+                'cod' => 95000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 15000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'diterima_oleh' => 'Rina Marlina',
+            ],
+            [
+                'kode' => 'KUSEED105',
+                'dibuat' => $nowMs - (28 * $hourMs),
+                'selesai_at' => $nowMs - (27 * $hourMs),
+                'sumber' => 'online',
+                'layanan' => 'express_belanja',
+                'jarak_km' => 4.8,
+                'status' => 'selesai',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Apotek Sehat Banjarbaru',
+                'pengirim_hp' => '08125105222',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. A. Yani Km 35, Banjarbaru',
+                'pengirim_lat' => -3.4402000,
+                'pengirim_lng' => 114.8388000,
+                'penerima_nama' => 'Ibu Kartini',
+                'penerima_hp' => '08125105333',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Rambai, Banjarbaru',
+                'penerima_lat' => -3.4480000,
+                'penerima_lng' => 114.8412000,
+                'barang' => 'Obat & Vitamin',
+                'toko' => 'Apotek Kimia Farma BJB',
+                'estimasi_belanja' => 65000,
+                'cod' => 65000,
+                'sumber_modal' => 'rider', // Kurir nalangin pakai uang pribadi
+                'ongkir' => 18000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'diterima_oleh' => 'Ibu Kartini',
+            ],
+            [
+                'kode' => 'KUSEED106',
+                'dibuat' => $nowMs - (14 * $hourMs),
+                'selesai_at' => $nowMs - (13 * $hourMs),
+                'sumber' => 'online',
+                'layanan' => 'reguler',
+                'jarak_km' => 8.0,
+                'status' => 'selesai',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $seller3->id,
+                'pengirim_nama' => 'Galeri Sasirangan BJM',
+                'pengirim_hp' => '08115008811',
+                'pengirim_area' => 'Martapura',
+                'pengirim_alamat' => 'Jl. A. Yani Km 39, Martapura',
+                'pengirim_lat' => -3.4041000,
+                'pengirim_lng' => 114.8561000,
+                'penerima_nama' => 'Fauzan Azmi',
+                'penerima_hp' => '08115008822',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Guntung Manggis, Banjarbaru',
+                'penerima_lat' => -3.4581000,
+                'penerima_lng' => 114.8321000,
+                'barang' => 'Baju Batik & Kopiah',
+                'cod' => 110000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 22000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'diterima_oleh' => 'Fauzan Azmi',
+            ],
+
+            // === RIDER 3 (Dimas Saputra): Banyak Talangan Pribadi & QRIS/Transfer Kantor ===
+            [
+                'kode' => 'KUSEED107',
+                'dibuat' => $nowMs - (48 * $hourMs),
+                'selesai_at' => $nowMs - (47 * $hourMs),
+                'sumber' => 'online',
+                'layanan' => 'shop',
+                'jarak_km' => 6.5,
+                'status' => 'selesai',
+                'rider_id' => $rider3->id,
+                'dibuat_oleh' => $seller1->id,
+                'pengirim_nama' => 'Pasar Bauntung Banjarbaru',
+                'pengirim_hp' => '08125107001',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. RO Ulin, Loktabat Selatan, Banjarbaru',
+                'pengirim_lat' => -3.4521000,
+                'pengirim_lng' => 114.8214000,
+                'penerima_nama' => 'Chef Arman',
+                'penerima_hp' => '08125107002',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Kemuning, Banjarbaru',
+                'penerima_lat' => -3.4435000,
+                'penerima_lng' => 114.8471000,
+                'barang' => 'Belanja Ayam, Bumbu & Sayur',
+                'toko' => 'Pasar Bauntung',
+                'estimasi_belanja' => 140000,
+                'cod' => 140000,
+                'sumber_modal' => 'rider', // Kurir nalangin pakai uang sendiri, customer bayar lunas QRIS ke kantor -> kantor wajib reimburse ke rider!
+                'ongkir' => 20000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'QRIS',
-                'log_waktu' => [
-                    'baru' => $now - (2 * $day),
-                    'batal' => $now - (2 * $day) + (20 * 60 * 1000),
-                ],
+                'diterima_oleh' => 'Chef Arman',
+            ],
+            [
+                'kode' => 'KUSEED108',
+                'dibuat' => $nowMs - (30 * $hourMs),
+                'selesai_at' => $nowMs - (29 * $hourMs),
+                'sumber' => 'online',
+                'layanan' => 'express',
+                'jarak_km' => 12.0,
+                'status' => 'selesai',
+                'rider_id' => $rider3->id,
+                'dibuat_oleh' => $seller3->id,
+                'pengirim_nama' => 'Galeri Sasirangan BJM',
+                'pengirim_hp' => '08115008811',
+                'pengirim_area' => 'Banjarmasin',
+                'pengirim_alamat' => 'Jl. A. Yani Km 5, Banjarmasin',
+                'pengirim_lat' => -3.3321000,
+                'pengirim_lng' => 114.6152000,
+                'penerima_nama' => 'dr. Melisa',
+                'penerima_hp' => '08115008833',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Komp. Citra Graha, Banjarbaru',
+                'penerima_lat' => -3.4381000,
+                'penerima_lng' => 114.7491000,
+                'barang' => 'Hampers Kain Tenun',
+                'cod' => 0,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 35000,
+                'bayar' => 'lunas',
+                'metode_bayar' => 'Transfer',
+                'diterima_oleh' => 'Satpam Pos 1',
+            ],
+            [
+                'kode' => 'KUSEED109',
+                'dibuat' => $nowMs - (18 * $hourMs),
+                'selesai_at' => $nowMs - (17 * $hourMs),
+                'sumber' => 'online',
+                'layanan' => 'shop',
+                'jarak_km' => 4.0,
+                'status' => 'selesai',
+                'rider_id' => $rider3->id,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Minimarket Mitra',
+                'pengirim_hp' => '08134809100',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. Karang Anyar 2, Banjarbaru',
+                'pengirim_lat' => -3.4462000,
+                'pengirim_lng' => 114.8371000,
+                'penerima_nama' => 'Yuniarti',
+                'penerima_hp' => '08134809200',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Kasturi, Landasan Ulin, Banjarbaru',
+                'penerima_lat' => -3.4419000,
+                'penerima_lng' => 114.7652000,
+                'barang' => 'Susu Formula & Popok',
+                'toko' => 'Alfamart Karang Anyar',
+                'estimasi_belanja' => 125000,
+                'cod' => 125000,
+                'sumber_modal' => 'rider', // Kurir nalangin uang sendiri, dibayar tunai oleh penerima
+                'ongkir' => 18000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'diterima_oleh' => 'Yuniarti',
+            ],
+            [
+                'kode' => 'KUSEED110',
+                'dibuat' => $nowMs - (8 * $hourMs),
+                'selesai_at' => $nowMs - (7 * $hourMs),
+                'sumber' => 'admin',
+                'layanan' => 'reguler',
+                'jarak_km' => 5.5,
+                'status' => 'selesai',
+                'rider_id' => $rider3->id,
+                'dibuat_oleh' => $admin->id,
+                'pengirim_nama' => 'Kantor Pusat Kuorder',
+                'pengirim_hp' => '08125100001',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. Pangeran Suriansyah, Banjarbaru',
+                'pengirim_lat' => -3.4411000,
+                'pengirim_lng' => 114.8432000,
+                'penerima_nama' => 'Bagus Setiawan',
+                'penerima_hp' => '08125109555',
+                'penerima_area' => 'Martapura',
+                'penerima_alamat' => 'Jl. Tanjung Rema, Martapura',
+                'penerima_lat' => -3.4152000,
+                'penerima_lng' => 114.8475000,
+                'barang' => 'Atribut & Jaket Mitra',
+                'cod' => 50000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 15000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'diterima_oleh' => 'Bagus Setiawan',
+            ],
+
+            // === ORDER AKTIF (Diambil, Jemput, Ditugaskan) ===
+            [
+                'kode' => 'KUSEED111',
+                'dibuat' => $nowMs - (2 * $hourMs),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'reguler',
+                'jarak_km' => 3.8,
+                'status' => 'diambil',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $seller1->id,
+                'pengirim_nama' => 'Dapur Banjar Sejahtera',
+                'pengirim_hp' => '08125101101',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. A. Yani Km 33, Banjarbaru',
+                'pengirim_lat' => -3.4421500,
+                'pengirim_lng' => 114.8312400,
+                'penerima_nama' => 'Nadia Putri',
+                'penerima_hp' => '08125103666',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Karang Anyar 1, Banjarbaru',
+                'penerima_lat' => -3.4452100,
+                'penerima_lng' => 114.8391000,
+                'barang' => 'Box Cake & Brownies',
+                'is_kue' => true,
+                'cod' => 85000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 17000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'rider_lat' => -3.4439000,
+                'rider_lng' => 114.8354000,
+            ],
+            [
+                'kode' => 'KUSEED112',
+                'dibuat' => $nowMs - (90 * 60 * 1000),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'shop',
+                'jarak_km' => 4.6,
+                'status' => 'diambil',
+                'rider_id' => $rider3->id,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Warung Makan Banjar',
+                'pengirim_hp' => '08134806611',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. Garuda, Banjarbaru',
+                'pengirim_lat' => -3.4488000,
+                'pengirim_lng' => 114.8329000,
+                'penerima_nama' => 'Reza Pahlevi',
+                'penerima_hp' => '08134806622',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Komp. Bumi Cahaya Bintang, Banjarbaru',
+                'penerima_lat' => -3.4519000,
+                'penerima_lng' => 114.8491000,
+                'barang' => 'Pesanan Soto Banjar 4 Porsi',
+                'toko' => 'Soto Banjar Bang Amat',
+                'estimasi_belanja' => 92000,
+                'cod' => 92000,
+                'sumber_modal' => 'rider',
+                'ongkir' => 18000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+                'rider_lat' => -3.4501000,
+                'rider_lng' => 114.8410000,
+            ],
+            [
+                'kode' => 'KUSEED113',
+                'dibuat' => $nowMs - (50 * 60 * 1000),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'reguler',
+                'jarak_km' => 7.4,
+                'status' => 'jemput',
+                'rider_id' => $rider1->id,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Toko Berkah Martapura',
+                'pengirim_hp' => '08134801102',
+                'pengirim_area' => 'Martapura',
+                'pengirim_alamat' => 'Jl. A. Yani Km 38, Martapura',
+                'pengirim_lat' => -3.4061200,
+                'pengirim_lng' => 114.8534100,
+                'penerima_nama' => 'Rahman Hakim',
+                'penerima_hp' => '08134802555',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Sukamara, Banjarbaru',
+                'penerima_lat' => -3.4368000,
+                'penerima_lng' => 114.8331200,
+                'barang' => 'Kain Sasirangan & Aksesoris',
+                'cod' => 0,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 25000,
+                'bayar' => 'lunas',
+                'metode_bayar' => 'QRIS',
+            ],
+            [
+                'kode' => 'KUSEED114',
+                'dibuat' => $nowMs - (35 * 60 * 1000),
+                'selesai_at' => null,
+                'sumber' => 'kasir',
+                'layanan' => 'express',
+                'jarak_km' => 5.2,
+                'status' => 'ditugaskan',
+                'rider_id' => $rider3->id,
+                'dibuat_oleh' => $kasir->id,
+                'pengirim_nama' => 'Loket Kasir Banjarbaru',
+                'pengirim_hp' => '08125100000',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. Mistar Cokrokusumo, Banjarbaru',
+                'pengirim_lat' => -3.4578200,
+                'pengirim_lng' => 114.8195100,
+                'penerima_nama' => 'Taufik Hidayat',
+                'penerima_hp' => '08125107788',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Sapta Marga, Guntung Payung, Banjarbaru',
+                'penerima_lat' => -3.4465000,
+                'penerima_lng' => 114.7912000,
+                'barang' => 'Sparepart Motor',
+                'cod' => 175000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 19000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+            ],
+
+            // === ORDER BARU DI POOL (Siap diambil rider) ===
+            [
+                'kode' => 'KUSEED115',
+                'dibuat' => $nowMs - (25 * 60 * 1000),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'express',
+                'jarak_km' => 9.5,
+                'status' => 'baru',
+                'rider_id' => null,
+                'dibuat_oleh' => $seller1->id,
+                'pengirim_nama' => 'Dapur Banjar Sejahtera',
+                'pengirim_hp' => '08125101101',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. A. Yani Km 33, Banjarbaru',
+                'pengirim_lat' => -3.4421500,
+                'pengirim_lng' => 114.8312400,
+                'penerima_nama' => 'Dewi Lestari',
+                'penerima_hp' => '08115004444',
+                'penerima_area' => 'Banjarmasin',
+                'penerima_alamat' => 'Jl. Veteran No. 42, Banjarmasin',
+                'penerima_lat' => -3.3210200,
+                'penerima_lng' => 114.5998100,
+                'barang' => 'Bingkai Kaca & Hampers',
+                'is_kaca' => true,
+                'cod' => 120000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 36000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+            ],
+            [
+                'kode' => 'KUSEED116',
+                'dibuat' => $nowMs - (15 * 60 * 1000),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'shop',
+                'jarak_km' => 3.2,
+                'status' => 'baru',
+                'rider_id' => null,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Toko Roti Banjarbaru',
+                'pengirim_hp' => '08125108899',
+                'pengirim_area' => 'Banjarbaru',
+                'pengirim_alamat' => 'Jl. A. Yani Km 34, Banjarbaru',
+                'pengirim_lat' => -3.4415000,
+                'pengirim_lng' => 114.8351000,
+                'penerima_nama' => 'Anisa Rahma',
+                'penerima_hp' => '08125108877',
+                'penerima_area' => 'Banjarbaru',
+                'penerima_alamat' => 'Jl. Mentaos Raya, Banjarbaru',
+                'penerima_lat' => -3.4375000,
+                'penerima_lng' => 114.8421000,
+                'barang' => 'Roti Tawar & Selai',
+                'toko' => 'Holland Bakery Banjarbaru',
+                'estimasi_belanja' => 55000,
+                'cod' => 55000,
+                'sumber_modal' => 'rider',
+                'ongkir' => 13000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+            ],
+            [
+                'kode' => 'KUSEED117',
+                'dibuat' => $nowMs - (8 * 60 * 1000),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'reguler',
+                'jarak_km' => 14.5,
+                'status' => 'baru',
+                'rider_id' => null,
+                'dibuat_oleh' => $seller3->id,
+                'pengirim_nama' => 'Galeri Sasirangan BJM',
+                'pengirim_hp' => '08115008811',
+                'pengirim_area' => 'Banjarmasin',
+                'pengirim_alamat' => 'Jl. Gatot Subroto, Banjarmasin',
+                'pengirim_lat' => -3.3254000,
+                'pengirim_lng' => 114.6189000,
+                'penerima_nama' => 'H. Abdul Ghani',
+                'penerima_hp' => '08134805544',
+                'penerima_area' => 'Martapura',
+                'penerima_alamat' => 'Jl. Sekumpul, Martapura',
+                'penerima_lat' => -3.4178000,
+                'penerima_lng' => 114.8531000,
+                'barang' => 'Seragam Pengajian (10 Set)',
+                'cod' => 250000,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 30000,
+                'bayar' => 'tunai_kurir',
+                'metode_bayar' => 'Tunai',
+            ],
+
+            // === ORDER BATAL ===
+            [
+                'kode' => 'KUSEED118',
+                'dibuat' => $nowMs - (5 * $dayMs),
+                'selesai_at' => null,
+                'sumber' => 'online',
+                'layanan' => 'reguler',
+                'jarak_km' => 3.0,
+                'status' => 'batal',
+                'rider_id' => null,
+                'dibuat_oleh' => $seller2->id,
+                'pengirim_nama' => 'Toko Berkah Martapura',
+                'pengirim_hp' => '08134801102',
+                'pengirim_area' => 'Martapura',
+                'pengirim_alamat' => 'Jl. Sekumpul Ujung, Martapura',
+                'pengirim_lat' => -3.4189000,
+                'pengirim_lng' => 114.8551200,
+                'penerima_nama' => 'Andi Saputra',
+                'penerima_hp' => '08134809911',
+                'penerima_area' => 'Martapura',
+                'penerima_alamat' => 'Jl. Pendidikan, Martapura',
+                'penerima_lat' => -3.4142000,
+                'penerima_lng' => 114.8461000,
+                'barang' => 'Perlengkapan Rumah',
+                'cod' => 0,
+                'sumber_modal' => 'kantor',
+                'ongkir' => 13000,
+                'bayar' => 'lunas',
+                'metode_bayar' => 'Tunai',
+                'alasan_batal' => 'Pelanggan menunda jadwal pengiriman.',
             ],
         ];
 
-        $orderModels = [];
-        foreach ($ordersData as $item) {
-            $kode = $item['kode'];
-            unset($item['kode']);
-            $orderModels[$kode] = Order::updateOrCreate(['kode' => $kode], $item);
-        }
+        $createdOrders = [];
+        foreach ($orderSpecs as $spec) {
+            $ongkir = (int) $spec['ongkir'];
+            $pendapatan = $spec['status'] === 'selesai'
+                ? (int) round($ongkir * $komisiPersen / 100)
+                : 0;
 
-        // 5. Riwayat Percakapan Chat Customer & Rider
-        $chats = [
-            [
-                'kode' => 'KU1002B',
-                'sender_user' => null,
-                'sender_role' => 'pelanggan',
-                'sender_name' => 'Aulia Putri',
-                'pesan' => 'Kak, kalau minyak goreng pouch 1L habis boleh diganti kemasan botol 1L ya.',
-                'dikirim_at' => $now - (1 * $hour) - (30 * 60 * 1000),
-            ],
-            [
-                'kode' => 'KU1002B',
-                'sender_user' => $rider1User->id,
-                'sender_role' => 'rider',
-                'sender_name' => 'Rizky Pratama',
-                'pesan' => 'Siap kak, sudah saya ambilkan yang botol 1L dan semua item lengkap. OTW ke Landasan Ulin Tengah.',
-                'dikirim_at' => $now - (1 * $hour) - (5 * 60 * 1000),
-            ],
-            [
-                'kode' => 'KU1003C',
-                'sender_user' => $rider2User->id,
-                'sender_role' => 'rider',
-                'sender_name' => 'Fajar Hidayat',
-                'pesan' => 'Permisi pak, saya sedang menuju titik jemput di Jl. Pangeran Antasari.',
-                'dikirim_at' => $now - (50 * 60 * 1000),
-            ],
-            [
-                'kode' => 'KU1003C',
-                'sender_user' => null,
-                'sender_role' => 'pelanggan',
-                'sender_name' => 'Budi Santoso',
-                'pesan' => 'Baik mas, berkasnya sudah siap di meja depan rumah.',
-                'dikirim_at' => $now - (42 * 60 * 1000),
-            ],
-        ];
-
-        foreach ($chats as $c) {
-            $ord = $orderModels[$c['kode']] ?? null;
-            if (! $ord) {
-                continue;
+            $logWaktu = ['baru' => $spec['dibuat']];
+            if (! empty($spec['rider_id'])) {
+                $logWaktu['ditugaskan'] = $spec['dibuat'] + 120000;
+                if (in_array($spec['status'], ['jemput', 'diambil', 'selesai'], true)) {
+                    $logWaktu['jemput'] = $spec['dibuat'] + 300000;
+                }
+            }
+            if ($spec['status'] === 'diambil') {
+                $logWaktu['diambil'] = $spec['dibuat'] + 900000;
+            }
+            if ($spec['status'] === 'selesai' && ! empty($spec['selesai_at'])) {
+                $logWaktu['diambil'] = $spec['dibuat'] + 900000;
+                $logWaktu['selesai'] = $spec['selesai_at'];
+            }
+            if ($spec['status'] === 'batal') {
+                $logWaktu['batal'] = $spec['dibuat'] + 600000;
             }
 
-            OrderMessage::firstOrCreate(
-                [
-                    'order_id' => $ord->id,
-                    'sender_role' => $c['sender_role'],
-                    'pesan' => $c['pesan'],
-                    'dikirim_at' => $c['dikirim_at'],
-                ],
-                [
-                    'sender_user_id' => $c['sender_user'],
-                    'sender_name' => $c['sender_name'],
-                ]
-            );
+            $riderLat = $spec['rider_lat'] ?? null;
+            $riderLng = $spec['rider_lng'] ?? null;
+            $riderMapsUrl = ($riderLat !== null && $riderLng !== null)
+                ? "https://www.google.com/maps/search/?api=1&query={$riderLat},{$riderLng}"
+                : null;
+
+            $payload = [
+                'dibuat' => $spec['dibuat'],
+                'sumber' => $spec['sumber'],
+                'layanan' => $spec['layanan'],
+                'jarak_km' => $spec['jarak_km'],
+                'berat_list' => '1',
+                'status' => $spec['status'],
+                'rider_id' => $spec['rider_id'] ?? null,
+                'dibuat_oleh' => $spec['dibuat_oleh'] ?? null,
+                'pengirim_nama' => $spec['pengirim_nama'],
+                'pengirim_hp' => $spec['pengirim_hp'],
+                'pengirim_area' => $spec['pengirim_area'],
+                'pengirim_alamat' => $spec['pengirim_alamat'],
+                'pengirim_maps_url' => "https://www.google.com/maps/search/?api=1&query={$spec['pengirim_lat']},{$spec['pengirim_lng']}",
+                'pengirim_lat' => $spec['pengirim_lat'],
+                'pengirim_lng' => $spec['pengirim_lng'],
+                'penerima_nama' => $spec['penerima_nama'],
+                'penerima_hp' => $spec['penerima_hp'],
+                'penerima_area' => $spec['penerima_area'],
+                'penerima_alamat' => $spec['penerima_alamat'],
+                'penerima_maps_url' => "https://www.google.com/maps/search/?api=1&query={$spec['penerima_lat']},{$spec['penerima_lng']}",
+                'penerima_lat' => $spec['penerima_lat'],
+                'penerima_lng' => $spec['penerima_lng'],
+                'barang' => $spec['barang'],
+                'toko' => $spec['toko'] ?? '',
+                'estimasi_belanja' => (int) ($spec['estimasi_belanja'] ?? 0),
+                'is_kue' => ! empty($spec['is_kue']),
+                'is_kaca' => ! empty($spec['is_kaca']),
+                'cod' => (int) ($spec['cod'] ?? 0),
+                'ongkir' => $ongkir,
+                'ongkir_sistem' => $ongkir,
+                'ongkir_dikonfirmasi' => true,
+                'pendapatan_rider' => $pendapatan,
+                'bayar' => $spec['bayar'],
+                'metode_bayar' => $spec['metode_bayar'],
+                'kasir_metode' => $spec['kasir_metode'] ?? null,
+                'kasir_diterima' => $spec['kasir_diterima'] ?? null,
+                'kasir_kembali' => $spec['kasir_kembali'] ?? null,
+                'diterima_oleh' => $spec['diterima_oleh'] ?? null,
+                'alasan_batal' => $spec['alasan_batal'] ?? null,
+                'rider_lat' => $riderLat,
+                'rider_lng' => $riderLng,
+                'rider_maps_url' => $riderMapsUrl,
+                'rider_lokasi_update_at' => $riderMapsUrl ? ($nowMs - (10 * 60 * 1000)) : null,
+                'log_waktu' => $logWaktu,
+            ];
+
+            if ($hasSumberModal) {
+                $payload['sumber_modal'] = $spec['sumber_modal'] ?? 'kantor';
+            }
+
+            $order = Order::updateOrCreate(['kode' => $spec['kode']], $payload);
+            $createdOrders[$spec['kode']] = $order;
         }
 
-        // 6. Riwayat Setoran Rider
-        $setorans = [
-            [
-                'rider_id' => $rider1->id,
-                'oleh_admin' => $adminUser->id,
-                'jumlah' => 10000,
-                'cod' => 0,
-                'ongkir' => 15000,
-                'hak_rider' => 12000,
-                'jumlah_order' => 1,
-                'waktu' => $now - (1 * $day),
-                'sampai' => $now - (1 * $day) + (15 * 60 * 1000),
-            ],
-            [
-                'rider_id' => $rider2->id,
-                'oleh_admin' => $adminUser->id,
-                'jumlah' => 12000,
-                'cod' => 0,
-                'ongkir' => 18500,
-                'hak_rider' => 14800,
-                'jumlah_order' => 1,
-                'waktu' => $now - (18 * $hour),
-                'sampai' => $now - (18 * $hour) + (15 * 60 * 1000),
-            ],
-        ];
+        // 6. Contoh Chat pada Order Aktif
+        if (! empty($createdOrders['KUSEED111'])) {
+            $o111 = $createdOrders['KUSEED111'];
+            OrderMessage::where('order_id', $o111->id)->delete();
 
-        foreach ($setorans as $s) {
-            Setoran::firstOrCreate(
-                [
-                    'rider_id' => $s['rider_id'],
-                    'jumlah' => $s['jumlah'],
-                    'waktu' => $s['waktu'],
-                ],
-                [
-                    'oleh_admin' => $s['oleh_admin'],
-                    'cod' => $s['cod'],
-                    'ongkir' => $s['ongkir'],
-                    'hak_rider' => $s['hak_rider'],
-                    'jumlah_order' => $s['jumlah_order'],
-                    'sampai' => $s['sampai'],
-                ]
-            );
+            OrderMessage::create([
+                'order_id' => $o111->id,
+                'sender_user_id' => $seller1->id,
+                'sender_role' => 'seller',
+                'sender_name' => $seller1->name,
+                'pesan' => 'Kue sudah di-box rapi, mohon bawa pelan-pelan ya kak.',
+                'dikirim_at' => $nowMs - (70 * 60 * 1000),
+            ]);
+
+            OrderMessage::create([
+                'order_id' => $o111->id,
+                'sender_user_id' => $riderUser1->id,
+                'sender_role' => 'rider',
+                'sender_name' => $rider1->nama,
+                'pesan' => 'Siap kak, barang sudah saya bawa menuju alamat penerima.',
+                'dikirim_at' => $nowMs - (60 * 60 * 1000),
+            ]);
+        }
+
+        if (! empty($createdOrders['KUSEED112'])) {
+            $o112 = $createdOrders['KUSEED112'];
+            OrderMessage::where('order_id', $o112->id)->delete();
+
+            OrderMessage::create([
+                'order_id' => $o112->id,
+                'sender_user_id' => $riderUser3->id,
+                'sender_role' => 'rider',
+                'sender_name' => $rider3->nama,
+                'pesan' => 'Soto sudah saya bayarkan dulu Rp92.000 di warung ya kak, otw antar.',
+                'dikirim_at' => $nowMs - (40 * 60 * 1000),
+            ]);
+        }
+
+        // 7. Contoh Chat Pelanggan ke Admin
+        if (Schema::hasTable('admin_chats')) {
+            $guestToken = 'seed_guest_banjarbaru_01';
+            AdminChat::where('guest_token', $guestToken)->delete();
+
+            AdminChat::create([
+                'guest_token' => $guestToken,
+                'sender_name' => 'Pelanggan Banjarbaru',
+                'sender_role' => 'pelanggan',
+                'sender_user_id' => null,
+                'pesan' => 'Halo admin, kalau pesan layanan belanja apakah kurir bisa talangin dulu?',
+                'dikirim_at' => $nowMs - (30 * 60 * 1000),
+            ]);
+
+            AdminChat::create([
+                'guest_token' => $guestToken,
+                'sender_name' => $admin->name,
+                'sender_role' => 'admin',
+                'sender_user_id' => $admin->id,
+                'pesan' => 'Bisa kak, untuk belanja di bawah Rp200.000 kurir bisa talangin dulu atau pakai modal kantor.',
+                'dikirim_at' => $nowMs - (25 * 60 * 1000),
+            ]);
         }
     }
 }
