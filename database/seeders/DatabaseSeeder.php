@@ -6,8 +6,8 @@ use App\Models\AdminChat;
 use App\Models\Order;
 use App\Models\OrderMessage;
 use App\Models\Rider;
-use App\Models\Setting;
 use App\Models\Setoran;
+use App\Models\Setting;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
@@ -22,7 +22,7 @@ class DatabaseSeeder extends Seeder
         $hourMs = 3600 * 1000;
         $dayMs = 24 * $hourMs;
 
-        // 1. Pengaturan Tarif & Komisi (sesuai kolom migrasi settings)
+        // 1. Pengaturan Tarif & Komisi (jarak + berat/ukuran saja; biaya kue/kaca dinonaktifkan dulu)
         $setting = Setting::current();
         $setting->fill([
             'dalam_kota' => 10000,
@@ -56,14 +56,14 @@ class DatabaseSeeder extends Seeder
             'sh_tt_per' => 500,
             'sh_tt_antar' => 10000,
             'antar_km' => 20,
-            'kue' => 5000,
-            'kaca' => 5000,
+            'kue' => 0,
+            'kaca' => 0,
         ]);
         $setting->save();
 
         $komisiPersen = min(100, max(0, (int) ($setting->komisi ?? 80)));
 
-        // 2. Akun User
+        // 2. Akun User (role: admin, kasir, rider, seller)
         $admin = User::updateOrCreate(
             ['email' => 'admin@kuorder.id'],
             [
@@ -144,7 +144,7 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        // 3. Data Rider (Rider 1: Peringatan H-30, Rider 2: Ditahan H-7, Rider 3: Aman & Talangan Banyak)
+        // 3. Data Rider (Rider 1: Peringatan H-21, Rider 2: Ditahan H-4, Rider 3: Aman & Talangan Banyak)
         $today = Carbon::today();
 
         $rider1 = Rider::updateOrCreate(
@@ -250,11 +250,12 @@ class DatabaseSeeder extends Seeder
             'sampai' => $batasPeriode,
         ]);
 
-        // 5. 18 Data Order Realistis (Modal Kantor vs Talangan Pribadi Rider)
+        // 5. 18 Data Order Realistis (Jarak + Berat/Ukuran saja, tanpa biaya khusus kue/kaca)
         $hasSumberModal = Schema::hasColumn('orders', 'sumber_modal');
+        $hasJemputList = Schema::hasColumn('orders', 'titik_jemput_list');
+        $hasTujuanList = Schema::hasColumn('orders', 'alamat_tujuan_list');
 
         $orderSpecs = [
-            // === RIDER 1 (Rizky Pratama): Campuran Modal Kantor & Talangan Pribadi Rider ===
             [
                 'kode' => 'KUSEED101',
                 'dibuat' => $nowMs - (72 * $hourMs),
@@ -262,24 +263,56 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 4.2,
+                'berat_list' => '4, 3',
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller1->id,
+                'nama_pemesan' => 'Dapur Banjar Sejahtera',
+                'hp_pemesan' => '08125101101',
+                'email_pemesan' => 'seller1@kuorder.id',
+                'catatan_pemesan' => 'Antar 2 titik di Banjarbaru',
                 'pengirim_nama' => 'Dapur Banjar Sejahtera',
                 'pengirim_hp' => '08125101101',
                 'pengirim_area' => 'Banjarbaru',
                 'pengirim_alamat' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
                 'pengirim_lat' => -3.4421500,
                 'pengirim_lng' => 114.8312400,
+                'titik_jemput_list' => [
+                    [
+                        'area' => 'Banjarbaru',
+                        'alamat' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
+                        'hp' => '08125101101',
+                        'lat' => -3.4421500,
+                        'lng' => 114.8312400,
+                    ],
+                ],
                 'penerima_nama' => 'Budi Santoso',
                 'penerima_hp' => '08125101999',
                 'penerima_area' => 'Banjarbaru',
                 'penerima_alamat' => 'Jl. Panglima Batur No. 18, Banjarbaru',
                 'penerima_lat' => -3.4389100,
                 'penerima_lng' => 114.8510200,
+                'alamat_tujuan_list' => [
+                    [
+                        'nama' => 'Budi Santoso',
+                        'hp' => '08125101999',
+                        'area' => 'Banjarbaru',
+                        'alamat' => 'Jl. Panglima Batur No. 18, Banjarbaru',
+                        'lat' => -3.4389100,
+                        'lng' => 114.8510200,
+                    ],
+                    [
+                        'nama' => 'Kantor Cabang BJB',
+                        'hp' => '08125101998',
+                        'area' => 'Banjarbaru',
+                        'alamat' => 'Jl. RO Ulin No. 5, Banjarbaru',
+                        'lat' => -3.4461000,
+                        'lng' => 114.8265000,
+                    ],
+                ],
                 'barang' => 'Paket Nasi Kotak (15 pcs)',
                 'cod' => 150000,
-                'sumber_modal' => 'kantor', // Modal/titipan kantor -> wajib disetor rider
+                'sumber_modal' => 'kantor',
                 'ongkir' => 15000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
@@ -292,9 +325,12 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'shop',
                 'jarak_km' => 5.1,
+                'berat_list' => '6',
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller2->id,
+                'nama_pemesan' => 'Toko Berkah Martapura',
+                'hp_pemesan' => '08134801102',
                 'pengirim_nama' => 'Toko Berkah Martapura',
                 'pengirim_hp' => '08134801102',
                 'pengirim_area' => 'Martapura',
@@ -311,7 +347,7 @@ class DatabaseSeeder extends Seeder
                 'toko' => 'TB Sumber Rezeki',
                 'estimasi_belanja' => 85000,
                 'cod' => 85000,
-                'sumber_modal' => 'rider', // Kurir nalangin pakai uang sendiri, dibayar tunai oleh penerima
+                'sumber_modal' => 'rider',
                 'ongkir' => 20000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
@@ -324,9 +360,12 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'kasir',
                 'layanan' => 'express',
                 'jarak_km' => 6.0,
+                'berat_list' => '2',
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $kasir->id,
+                'nama_pemesan' => 'Siti Aminah',
+                'hp_pemesan' => '08125102888',
                 'pengirim_nama' => 'Loket Kasir Banjarbaru',
                 'pengirim_hp' => '08125100000',
                 'pengirim_area' => 'Banjarbaru',
@@ -357,6 +396,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 3.5,
+                'berat_list' => '5',
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller1->id,
@@ -387,6 +427,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'express_belanja',
                 'jarak_km' => 4.8,
+                'berat_list' => '2',
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller2->id,
@@ -406,7 +447,7 @@ class DatabaseSeeder extends Seeder
                 'toko' => 'Apotek Kimia Farma BJB',
                 'estimasi_belanja' => 65000,
                 'cod' => 65000,
-                'sumber_modal' => 'rider', // Kurir nalangin pakai uang pribadi
+                'sumber_modal' => 'rider',
                 'ongkir' => 18000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
@@ -419,6 +460,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 8.0,
+                'berat_list' => '4',
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller3->id,
@@ -442,8 +484,6 @@ class DatabaseSeeder extends Seeder
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Fauzan Azmi',
             ],
-
-            // === RIDER 3 (Dimas Saputra): Banyak Talangan Pribadi & QRIS/Transfer Kantor ===
             [
                 'kode' => 'KUSEED107',
                 'dibuat' => $nowMs - (48 * $hourMs),
@@ -451,6 +491,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'shop',
                 'jarak_km' => 6.5,
+                'berat_list' => '12',
                 'status' => 'selesai',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller1->id,
@@ -470,7 +511,7 @@ class DatabaseSeeder extends Seeder
                 'toko' => 'Pasar Bauntung',
                 'estimasi_belanja' => 140000,
                 'cod' => 140000,
-                'sumber_modal' => 'rider', // Kurir nalangin pakai uang sendiri, customer bayar lunas QRIS ke kantor -> kantor wajib reimburse ke rider!
+                'sumber_modal' => 'rider',
                 'ongkir' => 20000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'QRIS',
@@ -483,6 +524,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'express',
                 'jarak_km' => 12.0,
+                'berat_list' => '5',
                 'status' => 'selesai',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller3->id,
@@ -513,6 +555,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'shop',
                 'jarak_km' => 4.0,
+                'berat_list' => '8',
                 'status' => 'selesai',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller2->id,
@@ -532,7 +575,7 @@ class DatabaseSeeder extends Seeder
                 'toko' => 'Alfamart Karang Anyar',
                 'estimasi_belanja' => 125000,
                 'cod' => 125000,
-                'sumber_modal' => 'rider', // Kurir nalangin uang sendiri, dibayar tunai oleh penerima
+                'sumber_modal' => 'rider',
                 'ongkir' => 18000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
@@ -545,6 +588,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'admin',
                 'layanan' => 'reguler',
                 'jarak_km' => 5.5,
+                'berat_list' => '3',
                 'status' => 'selesai',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $admin->id,
@@ -568,8 +612,6 @@ class DatabaseSeeder extends Seeder
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Bagus Setiawan',
             ],
-
-            // === ORDER AKTIF (Diambil, Jemput, Ditugaskan) ===
             [
                 'kode' => 'KUSEED111',
                 'dibuat' => $nowMs - (2 * $hourMs),
@@ -577,9 +619,12 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 3.8,
+                'berat_list' => '3',
                 'status' => 'diambil',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller1->id,
+                'nama_pemesan' => 'Nadia Putri',
+                'hp_pemesan' => '08125103666',
                 'pengirim_nama' => 'Dapur Banjar Sejahtera',
                 'pengirim_hp' => '08125101101',
                 'pengirim_area' => 'Banjarbaru',
@@ -592,8 +637,7 @@ class DatabaseSeeder extends Seeder
                 'penerima_alamat' => 'Jl. Karang Anyar 1, Banjarbaru',
                 'penerima_lat' => -3.4452100,
                 'penerima_lng' => 114.8391000,
-                'barang' => 'Box Cake & Brownies',
-                'is_kue' => true,
+                'barang' => 'Box Roti & Brownies',
                 'cod' => 85000,
                 'sumber_modal' => 'kantor',
                 'ongkir' => 17000,
@@ -609,6 +653,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'shop',
                 'jarak_km' => 4.6,
+                'berat_list' => '5',
                 'status' => 'diambil',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller2->id,
@@ -642,6 +687,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 7.4,
+                'berat_list' => '2',
                 'status' => 'jemput',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller2->id,
@@ -671,9 +717,12 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'kasir',
                 'layanan' => 'express',
                 'jarak_km' => 5.2,
+                'berat_list' => '4',
                 'status' => 'ditugaskan',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $kasir->id,
+                'nama_pemesan' => 'Taufik Hidayat',
+                'hp_pemesan' => '08125107788',
                 'pengirim_nama' => 'Loket Kasir Banjarbaru',
                 'pengirim_hp' => '08125100000',
                 'pengirim_area' => 'Banjarbaru',
@@ -693,8 +742,6 @@ class DatabaseSeeder extends Seeder
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
             ],
-
-            // === ORDER BARU DI POOL (Siap diambil rider) ===
             [
                 'kode' => 'KUSEED115',
                 'dibuat' => $nowMs - (25 * 60 * 1000),
@@ -702,6 +749,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'express',
                 'jarak_km' => 9.5,
+                'berat_list' => '6',
                 'status' => 'baru',
                 'rider_id' => null,
                 'dibuat_oleh' => $seller1->id,
@@ -717,8 +765,7 @@ class DatabaseSeeder extends Seeder
                 'penerima_alamat' => 'Jl. Veteran No. 42, Banjarmasin',
                 'penerima_lat' => -3.3210200,
                 'penerima_lng' => 114.5998100,
-                'barang' => 'Bingkai Kaca & Hampers',
-                'is_kaca' => true,
+                'barang' => 'Parcel & Hampers',
                 'cod' => 120000,
                 'sumber_modal' => 'kantor',
                 'ongkir' => 36000,
@@ -732,6 +779,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'shop',
                 'jarak_km' => 3.2,
+                'berat_list' => '2',
                 'status' => 'baru',
                 'rider_id' => null,
                 'dibuat_oleh' => $seller2->id,
@@ -763,6 +811,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 14.5,
+                'berat_list' => '11',
                 'status' => 'baru',
                 'rider_id' => null,
                 'dibuat_oleh' => $seller3->id,
@@ -785,8 +834,6 @@ class DatabaseSeeder extends Seeder
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
             ],
-
-            // === ORDER BATAL ===
             [
                 'kode' => 'KUSEED118',
                 'dibuat' => $nowMs - (5 * $dayMs),
@@ -794,6 +841,7 @@ class DatabaseSeeder extends Seeder
                 'sumber' => 'online',
                 'layanan' => 'reguler',
                 'jarak_km' => 3.0,
+                'berat_list' => '1',
                 'status' => 'batal',
                 'rider_id' => null,
                 'dibuat_oleh' => $seller2->id,
@@ -844,6 +892,18 @@ class DatabaseSeeder extends Seeder
                 $logWaktu['batal'] = $spec['dibuat'] + 600000;
             }
 
+            $pengirimLat = $spec['pengirim_lat'] ?? null;
+            $pengirimLng = $spec['pengirim_lng'] ?? null;
+            $pengirimMapsUrl = ($pengirimLat !== null && $pengirimLng !== null)
+                ? "https://www.google.com/maps/search/?api=1&query={$pengirimLat},{$pengirimLng}"
+                : ($spec['pengirim_maps_url'] ?? null);
+
+            $penerimaLat = $spec['penerima_lat'] ?? null;
+            $penerimaLng = $spec['penerima_lng'] ?? null;
+            $penerimaMapsUrl = ($penerimaLat !== null && $penerimaLng !== null)
+                ? "https://www.google.com/maps/search/?api=1&query={$penerimaLat},{$penerimaLng}"
+                : ($spec['penerima_maps_url'] ?? null);
+
             $riderLat = $spec['rider_lat'] ?? null;
             $riderLng = $spec['rider_lng'] ?? null;
             $riderMapsUrl = ($riderLat !== null && $riderLng !== null)
@@ -855,29 +915,33 @@ class DatabaseSeeder extends Seeder
                 'sumber' => $spec['sumber'],
                 'layanan' => $spec['layanan'],
                 'jarak_km' => $spec['jarak_km'],
-                'berat_list' => '1',
+                'berat_list' => $spec['berat_list'] ?? '1',
                 'status' => $spec['status'],
                 'rider_id' => $spec['rider_id'] ?? null,
                 'dibuat_oleh' => $spec['dibuat_oleh'] ?? null,
+                'nama_pemesan' => $spec['nama_pemesan'] ?? $spec['pengirim_nama'],
+                'hp_pemesan' => $spec['hp_pemesan'] ?? $spec['pengirim_hp'],
+                'email_pemesan' => $spec['email_pemesan'] ?? null,
+                'catatan_pemesan' => $spec['catatan_pemesan'] ?? null,
                 'pengirim_nama' => $spec['pengirim_nama'],
                 'pengirim_hp' => $spec['pengirim_hp'],
                 'pengirim_area' => $spec['pengirim_area'],
                 'pengirim_alamat' => $spec['pengirim_alamat'],
-                'pengirim_maps_url' => "https://www.google.com/maps/search/?api=1&query={$spec['pengirim_lat']},{$spec['pengirim_lng']}",
-                'pengirim_lat' => $spec['pengirim_lat'],
-                'pengirim_lng' => $spec['pengirim_lng'],
+                'pengirim_maps_url' => $pengirimMapsUrl,
+                'pengirim_lat' => $pengirimLat,
+                'pengirim_lng' => $pengirimLng,
                 'penerima_nama' => $spec['penerima_nama'],
                 'penerima_hp' => $spec['penerima_hp'],
                 'penerima_area' => $spec['penerima_area'],
                 'penerima_alamat' => $spec['penerima_alamat'],
-                'penerima_maps_url' => "https://www.google.com/maps/search/?api=1&query={$spec['penerima_lat']},{$spec['penerima_lng']}",
-                'penerima_lat' => $spec['penerima_lat'],
-                'penerima_lng' => $spec['penerima_lng'],
+                'penerima_maps_url' => $penerimaMapsUrl,
+                'penerima_lat' => $penerimaLat,
+                'penerima_lng' => $penerimaLng,
                 'barang' => $spec['barang'],
                 'toko' => $spec['toko'] ?? '',
                 'estimasi_belanja' => (int) ($spec['estimasi_belanja'] ?? 0),
-                'is_kue' => ! empty($spec['is_kue']),
-                'is_kaca' => ! empty($spec['is_kaca']),
+                'is_kue' => false,
+                'is_kaca' => false,
                 'cod' => (int) ($spec['cod'] ?? 0),
                 'ongkir' => $ongkir,
                 'ongkir_sistem' => $ongkir,
@@ -900,13 +964,19 @@ class DatabaseSeeder extends Seeder
             if ($hasSumberModal) {
                 $payload['sumber_modal'] = $spec['sumber_modal'] ?? 'kantor';
             }
+            if ($hasJemputList && isset($spec['titik_jemput_list'])) {
+                $payload['titik_jemput_list'] = $spec['titik_jemput_list'];
+            }
+            if ($hasTujuanList && isset($spec['alamat_tujuan_list'])) {
+                $payload['alamat_tujuan_list'] = $spec['alamat_tujuan_list'];
+            }
 
             $order = Order::updateOrCreate(['kode' => $spec['kode']], $payload);
             $createdOrders[$spec['kode']] = $order;
         }
 
-        // 6. Contoh Chat pada Order Aktif
-        if (! empty($createdOrders['KUSEED111'])) {
+        // 6. Contoh Chat pada Order Aktif (pakai sender_* sesuai skema lama)
+        if (! empty($createdOrders['KUSEED111']) && Schema::hasTable('order_messages')) {
             $o111 = $createdOrders['KUSEED111'];
             OrderMessage::where('order_id', $o111->id)->delete();
 
@@ -915,7 +985,7 @@ class DatabaseSeeder extends Seeder
                 'sender_user_id' => $seller1->id,
                 'sender_role' => 'seller',
                 'sender_name' => $seller1->name,
-                'pesan' => 'Kue sudah di-box rapi, mohon bawa pelan-pelan ya kak.',
+                'pesan' => 'Barang sudah di-box rapi, mohon bawa pelan-pelan ya kak.',
                 'dikirim_at' => $nowMs - (70 * 60 * 1000),
             ]);
 
@@ -929,7 +999,7 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
-        if (! empty($createdOrders['KUSEED112'])) {
+        if (! empty($createdOrders['KUSEED112']) && Schema::hasTable('order_messages')) {
             $o112 = $createdOrders['KUSEED112'];
             OrderMessage::where('order_id', $o112->id)->delete();
 
@@ -943,16 +1013,16 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
-        // 7. Contoh Chat Pelanggan ke Admin
+        // 7. Contoh Chat Seller ke Admin
         if (Schema::hasTable('admin_chats')) {
-            $guestToken = 'seed_guest_banjarbaru_01';
+            $guestToken = 'seed_seller_banjarbaru_01';
             AdminChat::where('guest_token', $guestToken)->delete();
 
             AdminChat::create([
                 'guest_token' => $guestToken,
-                'sender_name' => 'Pelanggan Banjarbaru',
-                'sender_role' => 'pelanggan',
-                'sender_user_id' => null,
+                'sender_name' => $seller1->name,
+                'sender_role' => 'seller',
+                'sender_user_id' => $seller1->id,
                 'pesan' => 'Halo admin, kalau pesan layanan belanja apakah kurir bisa talangin dulu?',
                 'dikirim_at' => $nowMs - (30 * 60 * 1000),
             ]);

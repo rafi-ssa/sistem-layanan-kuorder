@@ -169,6 +169,15 @@ class OrderController extends Controller
             })->orderByDesc('dibuat')->limit(200)->get();
         }
 
+        if ($filter === 'multititik') {
+            $orders = $orders->filter(function (Order $o): bool {
+                $j = is_array($o->titik_jemput_list) ? count($o->titik_jemput_list) : 0;
+                $t = is_array($o->alamat_tujuan_list) ? count($o->alamat_tujuan_list) : 0;
+
+                return $j > 1 || $t > 1 || (bool) $o->titik_tambahan;
+            })->values();
+        }
+
         $orderIds = $orders->pluck('id');
         $messagesByOrder = $orderIds->isNotEmpty()
             ? OrderMessage::whereIn('order_id', $orderIds)
@@ -235,20 +244,51 @@ class OrderController extends Controller
             'titik_kontak' => ['nullable', 'string', 'max:150'],
             'titik_km' => ['nullable', 'numeric', 'min:0'],
             'metode_bayar' => ['nullable', 'string', 'max:30'],
-            'pNama' => ['required', 'string', 'max:120'],
-            'pHp' => ['required', 'string', 'max:30'],
-            'pArea' => ['required', 'string', 'max:120'],
-            'pAlamat' => ['required', 'string'],
+
+            // Pengirim / titik jemput utama (kompatibel dengan form lama)
+            'pNama' => ['nullable', 'string', 'max:120'],
+            'pHp' => ['nullable', 'string', 'max:30'],
+            'pArea' => ['nullable', 'string', 'max:120'],
+            'pAlamat' => ['nullable', 'string'],
             'pengirim_maps_url' => ['nullable', 'url', 'max:500'],
             'pengirim_lat' => ['nullable', 'numeric', 'between:-90,90'],
             'pengirim_lng' => ['nullable', 'numeric', 'between:-180,180'],
-            'rNama' => ['required', 'string', 'max:120'],
-            'rHp' => ['required', 'string', 'max:30'],
-            'rArea' => ['required', 'string', 'max:120'],
-            'rAlamat' => ['required', 'string'],
+
+            // Beberapa titik pengambilan
+            'jemput_points' => ['nullable', 'array', 'max:10'],
+            'jemput_points.*.nama' => ['nullable', 'string', 'max:120'],
+            'jemput_points.*.hp' => ['nullable', 'string', 'max:30'],
+            'jemput_points.*.area' => ['nullable', 'string', 'max:120'],
+            'jemput_points.*.alamat' => ['nullable', 'string', 'max:1000'],
+            'jemput_points.*.maps_url' => ['nullable', 'url', 'max:500'],
+            'jemput_points.*.lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'jemput_points.*.lng' => ['nullable', 'numeric', 'between:-180,180'],
+
+            // Penerima / alamat tujuan utama (kompatibel dengan form lama)
+            'rNama' => ['nullable', 'string', 'max:120'],
+            'rHp' => ['nullable', 'string', 'max:30'],
+            'rArea' => ['nullable', 'string', 'max:120'],
+            'rAlamat' => ['nullable', 'string'],
             'penerima_maps_url' => ['nullable', 'url', 'max:500'],
             'penerima_lat' => ['nullable', 'numeric', 'between:-90,90'],
             'penerima_lng' => ['nullable', 'numeric', 'between:-180,180'],
+
+            // Beberapa alamat pengantaran
+            'tujuan_points' => ['nullable', 'array', 'max:10'],
+            'tujuan_points.*.nama' => ['nullable', 'string', 'max:120'],
+            'tujuan_points.*.hp' => ['nullable', 'string', 'max:30'],
+            'tujuan_points.*.area' => ['nullable', 'string', 'max:120'],
+            'tujuan_points.*.alamat' => ['nullable', 'string', 'max:1000'],
+            'tujuan_points.*.maps_url' => ['nullable', 'url', 'max:500'],
+            'tujuan_points.*.lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'tujuan_points.*.lng' => ['nullable', 'numeric', 'between:-180,180'],
+
+            // Data Pemesan (no. 4)
+            'pemesan_nama' => ['nullable', 'string', 'max:120'],
+            'pemesan_hp' => ['nullable', 'string', 'max:30'],
+            'pemesan_email' => ['nullable', 'email', 'max:150'],
+            'pemesan_catatan' => ['nullable', 'string', 'max:500'],
+
             'titik_maps_url' => ['nullable', 'url', 'max:500'],
             'titik_lat' => ['nullable', 'numeric', 'between:-90,90'],
             'titik_lng' => ['nullable', 'numeric', 'between:-180,180'],
@@ -273,28 +313,129 @@ class OrderController extends Controller
         $lay = $data['layanan'] ?? 'reguler';
         $isBel = in_array($lay, ['express_belanja', 'shop'], true);
 
-        $pPoint = $this->resolvePointForSave(
-            $data['pengirim_maps_url'] ?? null,
-            trim($data['pAlamat']),
-            $data['pArea'],
-            isset($data['pengirim_lat']) ? (float) $data['pengirim_lat'] : null,
-            isset($data['pengirim_lng']) ? (float) $data['pengirim_lng'] : null,
-        );
-        $rPoint = $this->resolvePointForSave(
-            $data['penerima_maps_url'] ?? null,
-            trim($data['rAlamat']),
-            $data['rArea'],
-            isset($data['penerima_lat']) ? (float) $data['penerima_lat'] : null,
-            isset($data['penerima_lng']) ? (float) $data['penerima_lng'] : null,
-        );
+        $defaultArea = self::AREAS[0];
 
-        $titikOn = $request->boolean('titik_tambahan');
+        $jemputRaw = collect($data['jemput_points'] ?? [])
+            ->map(function (array $row) use ($data, $defaultArea): array {
+                return [
+                    'nama' => trim((string) ($row['nama'] ?? ($data['pNama'] ?? ''))),
+                    'hp' => trim((string) ($row['hp'] ?? ($data['pHp'] ?? ''))),
+                    'area' => trim((string) ($row['area'] ?? ($data['pArea'] ?? $defaultArea))),
+                    'alamat' => trim((string) ($row['alamat'] ?? '')),
+                    'maps_url' => isset($row['maps_url']) ? trim((string) $row['maps_url']) : null,
+                    'lat' => isset($row['lat']) && $row['lat'] !== '' ? (float) $row['lat'] : null,
+                    'lng' => isset($row['lng']) && $row['lng'] !== '' ? (float) $row['lng'] : null,
+                ];
+            })
+            ->filter(fn (array $row): bool => $row['alamat'] !== '' || ! empty($row['maps_url']))
+            ->values();
+
+        if ($jemputRaw->isEmpty()) {
+            $pAlamatFallback = trim((string) ($data['pAlamat'] ?? ''));
+            $pMapsFallback = isset($data['pengirim_maps_url']) ? trim((string) $data['pengirim_maps_url']) : null;
+            if ($pAlamatFallback !== '' || ! empty($pMapsFallback)) {
+                $jemputRaw = collect([[
+                    'nama' => trim((string) ($data['pNama'] ?? '')),
+                    'hp' => trim((string) ($data['pHp'] ?? '')),
+                    'area' => trim((string) ($data['pArea'] ?? $defaultArea)),
+                    'alamat' => $pAlamatFallback,
+                    'maps_url' => $pMapsFallback,
+                    'lat' => isset($data['pengirim_lat']) ? (float) $data['pengirim_lat'] : null,
+                    'lng' => isset($data['pengirim_lng']) ? (float) $data['pengirim_lng'] : null,
+                ]]);
+            }
+        }
+
+        $tujuanRaw = collect($data['tujuan_points'] ?? [])
+            ->map(function (array $row) use ($data, $defaultArea): array {
+                return [
+                    'nama' => trim((string) ($row['nama'] ?? ($data['rNama'] ?? ''))),
+                    'hp' => trim((string) ($row['hp'] ?? ($data['rHp'] ?? ''))),
+                    'area' => trim((string) ($row['area'] ?? ($data['rArea'] ?? $defaultArea))),
+                    'alamat' => trim((string) ($row['alamat'] ?? '')),
+                    'maps_url' => isset($row['maps_url']) ? trim((string) $row['maps_url']) : null,
+                    'lat' => isset($row['lat']) && $row['lat'] !== '' ? (float) $row['lat'] : null,
+                    'lng' => isset($row['lng']) && $row['lng'] !== '' ? (float) $row['lng'] : null,
+                ];
+            })
+            ->filter(fn (array $row): bool => $row['alamat'] !== '' || ! empty($row['maps_url']))
+            ->values();
+
+        if ($tujuanRaw->isEmpty()) {
+            $rAlamatFallback = trim((string) ($data['rAlamat'] ?? ''));
+            $rMapsFallback = isset($data['penerima_maps_url']) ? trim((string) $data['penerima_maps_url']) : null;
+            if ($rAlamatFallback !== '' || ! empty($rMapsFallback)) {
+                $tujuanRaw = collect([[
+                    'nama' => trim((string) ($data['rNama'] ?? '')),
+                    'hp' => trim((string) ($data['rHp'] ?? '')),
+                    'area' => trim((string) ($data['rArea'] ?? $defaultArea)),
+                    'alamat' => $rAlamatFallback,
+                    'maps_url' => $rMapsFallback,
+                    'lat' => isset($data['penerima_lat']) ? (float) $data['penerima_lat'] : null,
+                    'lng' => isset($data['penerima_lng']) ? (float) $data['penerima_lng'] : null,
+                ]]);
+            }
+        }
+
+        if ($jemputRaw->isEmpty() || $tujuanRaw->isEmpty()) {
+            return redirect()->back()->withInput()->withErrors([
+                'pAlamat' => 'Minimal isi 1 titik pengambilan dan 1 alamat pengantaran.',
+            ]);
+        }
+
+        $jemputResolved = $jemputRaw->map(function (array $row): array {
+            $resolved = $this->resolvePointForSave(
+                $row['maps_url'],
+                $row['alamat'],
+                $row['area'],
+                $row['lat'],
+                $row['lng'],
+            );
+
+            return array_merge($row, $resolved);
+        })->values();
+
+        $tujuanResolved = $tujuanRaw->map(function (array $row): array {
+            $resolved = $this->resolvePointForSave(
+                $row['maps_url'],
+                $row['alamat'],
+                $row['area'],
+                $row['lat'],
+                $row['lng'],
+            );
+
+            return array_merge($row, $resolved);
+        })->values();
+
+        $pFirst = $jemputResolved->first();
+        $rFirst = $tujuanResolved->first();
+
+        $pNama = trim((string) ($data['pNama'] ?? '')) ?: ($pFirst['nama'] ?? '');
+        $pHp = trim((string) ($data['pHp'] ?? '')) ?: ($pFirst['hp'] ?? '');
+        $pArea = trim((string) ($data['pArea'] ?? '')) ?: ($pFirst['area'] ?? $defaultArea);
+        $pAlamat = trim((string) ($data['pAlamat'] ?? '')) ?: ($pFirst['alamat'] ?? '');
+
+        $rNama = trim((string) ($data['rNama'] ?? '')) ?: ($rFirst['nama'] ?? '');
+        $rHp = trim((string) ($data['rHp'] ?? '')) ?: ($rFirst['hp'] ?? '');
+        $rArea = trim((string) ($data['rArea'] ?? '')) ?: ($rFirst['area'] ?? $defaultArea);
+        $rAlamat = trim((string) ($data['rAlamat'] ?? '')) ?: ($rFirst['alamat'] ?? '');
+
+        $pemesanNama = trim((string) ($data['pemesan_nama'] ?? '')) ?: ($pNama ?: ($user?->name ?? ''));
+        $pemesanHp = trim((string) ($data['pemesan_hp'] ?? '')) ?: ($pHp ?: ($user?->phone ?? ''));
+        $pemesanEmail = isset($data['pemesan_email']) ? trim((string) $data['pemesan_email']) : null;
+        $pemesanCatatan = isset($data['pemesan_catatan']) ? trim((string) $data['pemesan_catatan']) : null;
+
+        $extraJemput = max(0, $jemputResolved->count() - 1);
+        $extraTujuan = max(0, $tujuanResolved->count() - 1);
+        $extraStops = $extraJemput + $extraTujuan;
+
+        $titikOn = $request->boolean('titik_tambahan') || $extraStops > 0;
         $titikAlamat = trim((string) ($data['titik_alamat'] ?? ''));
         $tPoint = ($titikOn || $titikAlamat !== '' || ! empty($data['titik_maps_url']))
             ? $this->resolvePointForSave(
                 $data['titik_maps_url'] ?? null,
                 $titikAlamat,
-                $data['rArea'],
+                $rArea,
                 isset($data['titik_lat']) ? (float) $data['titik_lat'] : null,
                 isset($data['titik_lng']) ? (float) $data['titik_lng'] : null,
             )
@@ -302,16 +443,16 @@ class OrderController extends Controller
 
         $jarakKm = (float) ($data['jarak_km'] ?? 0);
         if ($jarakKm <= 0) {
-            $sameAddress = mb_strtolower(trim($data['pAlamat'])) === mb_strtolower(trim($data['rAlamat']))
-                && $this->mapsService->cleanArea($data['pArea']) === $this->mapsService->cleanArea($data['rArea']);
+            $sameAddress = mb_strtolower($pAlamat) === mb_strtolower($rAlamat)
+                && $this->mapsService->cleanArea($pArea) === $this->mapsService->cleanArea($rArea);
 
             $dist = $this->mapsService->calculateDistanceKm(
-                $pPoint['lat'],
-                $pPoint['lng'],
-                $rPoint['lat'],
-                $rPoint['lng'],
-                $data['pArea'],
-                $data['rArea'],
+                $pFirst['lat'],
+                $pFirst['lng'],
+                $rFirst['lat'],
+                $rFirst['lng'],
+                $pArea,
+                $rArea,
                 false,
                 $sameAddress
             );
@@ -319,14 +460,14 @@ class OrderController extends Controller
         }
 
         $titikKm = (float) ($data['titik_km'] ?? 0);
-        if ($titikOn && $titikKm <= 0) {
+        if ($request->boolean('titik_tambahan') && $titikKm <= 0 && ($tPoint['lat'] !== null || $titikAlamat !== '')) {
             $tDist = $this->mapsService->calculateDistanceKm(
-                $pPoint['lat'],
-                $pPoint['lng'],
+                $pFirst['lat'],
+                $pFirst['lng'],
                 $tPoint['lat'],
                 $tPoint['lng'],
-                $data['pArea'],
-                $data['rArea'],
+                $pArea,
+                $rArea,
                 false,
                 false
             );
@@ -338,7 +479,10 @@ class OrderController extends Controller
             'jarak_km' => $jarakKm,
             'berat_list' => $data['berat_list'] ?? '1',
             'daftar_belanja' => $data['daftar_belanja'] ?? '',
-            'titik_tambahan' => $titikOn,
+            'titik_jemput_list' => $jemputResolved->all(),
+            'alamat_tujuan_list' => $tujuanResolved->all(),
+            'extra_stops' => $extraStops,
+            'titik_tambahan' => $request->boolean('titik_tambahan'),
             'titik_km' => $titikKm,
             'is_kue' => $request->boolean('is_kue'),
             'is_kaca' => $request->boolean('is_kaca'),
@@ -378,6 +522,13 @@ class OrderController extends Controller
             $logWaktu['ditugaskan'] = $now;
         }
 
+        $catatanGabungan = trim((string) ($data['catatan'] ?? ''));
+        if ($pemesanCatatan) {
+            $catatanGabungan = $catatanGabungan !== ''
+                ? $catatanGabungan.' | Pemesan: '.$pemesanCatatan
+                : 'Pemesan: '.$pemesanCatatan;
+        }
+
         Order::create([
             'kode' => $kode,
             'dibuat' => $now,
@@ -388,20 +539,26 @@ class OrderController extends Controller
             'status' => $assignedRiderId ? 'ditugaskan' : 'baru',
             'rider_id' => $assignedRiderId,
             'dibuat_oleh' => $user?->id,
-            'pengirim_nama' => trim($data['pNama']),
-            'pengirim_hp' => trim($data['pHp']),
-            'pengirim_area' => $data['pArea'],
-            'pengirim_alamat' => trim($data['pAlamat']),
-            'pengirim_maps_url' => $pPoint['maps_url'],
-            'pengirim_lat' => $pPoint['lat'],
-            'pengirim_lng' => $pPoint['lng'],
-            'penerima_nama' => trim($data['rNama']),
-            'penerima_hp' => trim($data['rHp']),
-            'penerima_area' => $data['rArea'],
-            'penerima_alamat' => trim($data['rAlamat']),
-            'penerima_maps_url' => $rPoint['maps_url'],
-            'penerima_lat' => $rPoint['lat'],
-            'penerima_lng' => $rPoint['lng'],
+            'pengirim_nama' => $pNama,
+            'pengirim_hp' => $pHp,
+            'pengirim_area' => $pArea,
+            'pengirim_alamat' => $pAlamat,
+            'pengirim_maps_url' => $pFirst['maps_url'],
+            'pengirim_lat' => $pFirst['lat'],
+            'pengirim_lng' => $pFirst['lng'],
+            'titik_jemput_list' => $jemputResolved->all(),
+            'penerima_nama' => $rNama,
+            'penerima_hp' => $rHp,
+            'penerima_area' => $rArea,
+            'penerima_alamat' => $rAlamat,
+            'penerima_maps_url' => $rFirst['maps_url'],
+            'penerima_lat' => $rFirst['lat'],
+            'penerima_lng' => $rFirst['lng'],
+            'alamat_tujuan_list' => $tujuanResolved->all(),
+            'nama_pemesan' => $pemesanNama,
+            'hp_pemesan' => $pemesanHp,
+            'email_pemesan' => $pemesanEmail,
+            'catatan_pemesan' => $pemesanCatatan,
             'barang' => $barangLabel,
             'toko' => trim($data['toko'] ?? ''),
             'daftar_belanja' => trim($data['daftar_belanja'] ?? ''),
@@ -416,7 +573,7 @@ class OrderController extends Controller
             'titik_lng' => $tPoint['lng'],
             'titik_kontak' => trim($data['titik_kontak'] ?? ''),
             'titik_km' => $titikKm,
-            'catatan' => trim($data['catatan'] ?? ''),
+            'catatan' => $catatanGabungan,
             'cod' => (int) ($data['cod'] ?? 0),
             'ongkir' => $ongkir,
             'ongkir_sistem' => $computed,
@@ -561,6 +718,10 @@ class OrderController extends Controller
             'penerima_area' => ['required', 'string', 'max:120'],
             'penerima_alamat' => ['required', 'string', 'max:1000'],
             'penerima_maps_url' => ['nullable', 'url', 'max:500'],
+            'nama_pemesan' => ['nullable', 'string', 'max:120'],
+            'hp_pemesan' => ['nullable', 'string', 'max:30'],
+            'email_pemesan' => ['nullable', 'email', 'max:150'],
+            'catatan_pemesan' => ['nullable', 'string', 'max:500'],
             'titik_alamat' => ['nullable', 'string', 'max:1000'],
             'titik_maps_url' => ['nullable', 'url', 'max:500'],
             'titik_kontak' => ['nullable', 'string', 'max:150'],
@@ -602,6 +763,13 @@ class OrderController extends Controller
             'penerima_lng' => $rPoint['lng'],
             'log_waktu' => $log,
         ];
+
+        foreach (['nama_pemesan', 'hp_pemesan', 'email_pemesan', 'catatan_pemesan'] as $col) {
+            if ($request->has($col)) {
+                $val = trim((string) ($data[$col] ?? ''));
+                $update[$col] = $val !== '' ? $val : null;
+            }
+        }
 
         if ($request->has('titik_alamat') || $request->has('titik_maps_url')) {
             $tAlamat = trim((string) ($data['titik_alamat'] ?? $order->titik_alamat ?? ''));
@@ -657,6 +825,8 @@ class OrderController extends Controller
             'rAlamat' => ['nullable', 'string', 'max:1000'],
             'rArea' => ['nullable', 'string', 'max:120'],
             'rMapsUrl' => ['nullable', 'string', 'max:500'],
+            'jemput_points' => ['nullable', 'array', 'max:10'],
+            'tujuan_points' => ['nullable', 'array', 'max:10'],
             'titikTambahan' => ['nullable', 'boolean'],
             'titikAlamat' => ['nullable', 'string', 'max:1000'],
             'titikMapsUrl' => ['nullable', 'string', 'max:500'],
@@ -731,12 +901,19 @@ class OrderController extends Controller
             $titikKm = $tDist['km'];
         }
 
+        $jemputList = is_array($data['jemput_points'] ?? null) ? $data['jemput_points'] : [];
+        $tujuanList = is_array($data['tujuan_points'] ?? null) ? $data['tujuan_points'] : [];
+        $extraStops = max(0, count($jemputList) - 1) + max(0, count($tujuanList) - 1);
+
         $setting = Setting::current();
         $ongkir = $this->tariffService->hitungOngkir($setting, [
             'layanan' => $data['layanan'] ?? 'reguler',
             'jarak_km' => $dist['km'],
             'berat_list' => $data['berat_list'] ?? '1',
             'daftar_belanja' => $data['daftar_belanja'] ?? '',
+            'titik_jemput_list' => $jemputList,
+            'alamat_tujuan_list' => $tujuanList,
+            'extra_stops' => $extraStops,
             'titik_tambahan' => $titikOn,
             'titik_km' => $titikKm,
             'is_kue' => $request->boolean('is_kue'),
@@ -750,6 +927,7 @@ class OrderController extends Controller
             'titik' => $tPoint,
             'jarak_km' => $dist['km'],
             'titik_km' => $titikKm,
+            'extra_stops' => $extraStops,
             'method' => $dist['method'],
             'ongkir' => $ongkir,
             'directions_url' => $this->mapsService->generateDirectionsUrl(

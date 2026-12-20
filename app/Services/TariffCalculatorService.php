@@ -6,107 +6,162 @@ use App\Models\Setting;
 
 class TariffCalculatorService
 {
-    public function tarifJarak(Setting $t, int $km, bool $express): int
+    public function hitungOngkir(Setting $setting, array $data): int
+    {
+        $layanan = (string) ($data['layanan'] ?? 'reguler');
+        $isExpress = in_array($layanan, ['express', 'express_belanja'], true);
+        $isBelanja = in_array($layanan, ['express_belanja', 'shop'], true);
+
+        $jarakKm = max(0.0, (float) ($data['jarak_km'] ?? 0));
+        $kmBulat = $jarakKm > 0 ? (int) ceil($jarakKm - 1e-9) : 0;
+
+        $total = $this->tarifJarak($setting, $kmBulat, $isExpress);
+
+        // Biaya beban per paket (kompatibel dengan berat_list comma/semicolon/space separated)
+        $weights = $this->parseWeights((string) ($data['berat_list'] ?? '1'));
+        $wFree = max(0, (int) ($setting->w_free ?? 10));
+        $wStep = max(1, (int) ($setting->w_step ?? 5));
+        $wFee = max(0, (int) ($setting->w_fee ?? 3000));
+        $wNext = max(0, (int) ($setting->w_next ?? 3000));
+
+        $tier = static function (int $w) use ($wFree, $wStep, $wFee): int {
+            if ($w <= $wFree) {
+                return 0;
+            }
+
+            return (int) ceil(($w - $wFree) / $wStep) * $wFee;
+        };
+
+        $nextFee = static function (int $w) use ($wStep, $wNext): int {
+            return (int) ceil($w / $wStep) * $wNext;
+        };
+
+        foreach ($weights as $idx => $w) {
+            if ($layanan === 'reguler') {
+                $total += $idx === 0 ? $tier($w) : $nextFee($w);
+            } elseif ($isExpress) {
+                $freePair = $idx < 2 && count($weights) >= 2 && (($weights[0] + $weights[1]) <= $wFree);
+                if (! $freePair) {
+                    $total += $tier($w);
+                }
+            } else {
+                $total += $tier($w);
+            }
+        }
+
+        // Biaya item belanja di atas batas gratis
+        if ($isBelanja) {
+            $lines = preg_split('/\r\n|\r|\n/', (string) ($data['daftar_belanja'] ?? '')) ?: [];
+            $items = count(array_filter(array_map('trim', $lines), static fn (string $s): bool => $s !== ''));
+            $iFree = max(0, (int) ($setting->i_free ?? 5));
+            $iFee = max(0, (int) ($setting->i_fee ?? 500));
+            $total += max(0, $items - $iFree) * $iFee;
+        }
+
+        // Extra stops dari titik_jemput_list & alamat_tujuan_list (plus kompatibilitas titik_tambahan legacy)
+        $jemputList = is_array($data['titik_jemput_list'] ?? null) ? $data['titik_jemput_list'] : [];
+        $tujuanList = is_array($data['alamat_tujuan_list'] ?? null) ? $data['alamat_tujuan_list'] : [];
+
+        $extraJemput = max(0, count($jemputList) - 1);
+        $extraTujuan = max(0, count($tujuanList) - 1);
+        $extraStops = (int) ($data['extra_stops'] ?? ($extraJemput + $extraTujuan));
+
+        if ($extraStops > 0) {
+            $perStop = $this->tarifExtraStop($setting, $layanan);
+            $total += $extraStops * $perStop;
+        } elseif (! empty($data['titik_tambahan'])) {
+            $total += $this->tarifExtraStop($setting, $layanan);
+        }
+
+        // Tambahan jarak titik tambahan jika diisi
+        $titikKm = max(0.0, (float) ($data['titik_km'] ?? 0));
+        if ($titikKm > 0) {
+            $titikKmBulat = (int) ceil($titikKm - 1e-9);
+            $perKm = $isExpress
+                ? (int) ($setting->je_per ?? 2500)
+                : ($layanan === 'shop'
+                    ? (int) ($setting->sh_tt_per ?? 500)
+                    : (int) ($setting->rg_pk_per ?? 500));
+            $total += $titikKmBulat * max(0, $perKm);
+        }
+
+        if (! empty($data['is_kue'])) {
+            $total += max(0, (int) ($setting->kue ?? 5000));
+        }
+
+        if (! empty($data['is_kaca'])) {
+            $total += max(0, (int) ($setting->kaca ?? 5000));
+        }
+
+        return max(0, (int) round($total));
+    }
+
+    private function tarifJarak(Setting $setting, int $km, bool $isExpress): int
     {
         if ($km <= 0) {
             return 0;
         }
 
-        $jrBase   = (int) ($t->jr_base ?? 10000);
-        $jrBaseKm = (int) ($t->jr_base_km ?? 5);
-        $jrMid    = (int) ($t->jr_mid ?? 1000);
-        $jrMidKm  = (int) ($t->jr_mid_km ?? 10);
-        $jrFar    = (int) ($t->jr_far ?? 500);
+        if ($isExpress) {
+            $base = (int) ($setting->je_base ?? 10000);
+            $baseKm = max(1, (int) ($setting->je_base_km ?? 2));
+            $per = (int) ($setting->je_per ?? 2500);
 
-        $jeBase   = (int) ($t->je_base ?? 10000);
-        $jeBaseKm = (int) ($t->je_base_km ?? 2);
-        $jePer    = (int) ($t->je_per ?? 2500);
+            if ($km <= $baseKm) {
+                return $base;
+            }
 
-        if ($express) {
-            return $km <= $jeBaseKm ? $jeBase : $jeBase + ($km - $jeBaseKm) * $jePer;
-        }
-        if ($km <= $jrBaseKm) {
-            return $jrBase;
-        }
-        if ($km <= $jrMidKm) {
-            return $jrBase + ($km - $jrBaseKm) * $jrMid;
+            return $base + (($km - $baseKm) * $per);
         }
 
-        return $jrBase + ($jrMidKm - $jrBaseKm) * $jrMid + ($km - $jrMidKm) * $jrFar;
+        $base = (int) ($setting->jr_base ?? 10000);
+        $baseKm = max(1, (int) ($setting->jr_base_km ?? 5));
+        $mid = (int) ($setting->jr_mid ?? 1000);
+        $midKm = max($baseKm, (int) ($setting->jr_mid_km ?? 10));
+        $far = (int) ($setting->jr_far ?? 500);
+
+        if ($km <= $baseKm) {
+            return $base;
+        }
+
+        if ($km <= $midKm) {
+            return $base + (($km - $baseKm) * $mid);
+        }
+
+        return $base + (($midKm - $baseKm) * $mid) + (($km - $midKm) * $far);
     }
 
-    public function hitungOngkir(Setting $t, array $x): int
+    private function tarifExtraStop(Setting $setting, string $layanan): int
     {
-        $lay = $x['layanan'] ?? 'reguler';
-        $ex  = in_array($lay, ['express', 'express_belanja'], true);
-        $bel = in_array($lay, ['express_belanja', 'shop'], true);
-        $km  = max(0, (int) ceil(((float) ($x['jarak_km'] ?? 0)) - 1e-9));
+        if (in_array($layanan, ['express', 'express_belanja'], true)) {
+            return max(0, (int) ($setting->ex_titik ?? 8000));
+        }
 
-        $wFree = max(1, (int) ($t->w_free ?? 10));
-        $wStep = max(1, (int) ($t->w_step ?? 5));
-        $wFee  = (int) ($t->w_fee ?? 3000);
-        $wNext = (int) ($t->w_next ?? 3000);
-        $iFree = max(0, (int) ($t->i_free ?? 5));
-        $iFee  = (int) ($t->i_fee ?? 500);
+        if ($layanan === 'shop') {
+            return max(0, (int) ($setting->sh_tt_fee ?? 5000));
+        }
 
-        $total = $this->tarifJarak($t, $km, $ex);
+        return max(0, (int) ($setting->rg_pk_fee ?? 3000));
+    }
 
-        $weights = array_values(array_filter(array_map(
-            fn($v) => (int) ceil(((float) trim($v)) - 1e-9),
-            preg_split('/[,;\s]+/', (string) ($x['berat_list'] ?? '1'))
-        ), fn($w) => $w > 0));
+    /**
+     * @return array<int, int>
+     */
+    private function parseWeights(string $raw): array
+    {
+        $parts = preg_split('/[,;\s]+/', trim($raw)) ?: [];
+        $weights = [];
 
-        $tier = fn(int $w) => $w <= $wFree ? 0 : (int) ceil(($w - $wFree) / $wStep) * $wFee;
-        $nxt  = fn(int $w) => (int) ceil($w / $wStep) * $wNext;
-
-        $bw = 0;
-        foreach ($weights as $i => $w) {
-            if ($lay === 'reguler') {
-                $bw += $i === 0 ? $tier($w) : $nxt($w);
-            } elseif ($ex) {
-                $freePair = ($i < 2 && count($weights) >= 2 && ($weights[0] + $weights[1]) <= $wFree);
-                if (!$freePair) {
-                    $bw += $tier($w);
-                }
-            } else {
-                $bw += $tier($w);
+        foreach ($parts as $part) {
+            if ($part === '' || ! is_numeric($part)) {
+                continue;
+            }
+            $val = (int) ceil((float) $part - 1e-9);
+            if ($val > 0) {
+                $weights[] = $val;
             }
         }
-        $total += $bw;
 
-        if ($bel) {
-            $items = count(array_filter(array_map('trim', explode("\n", (string) ($x['daftar_belanja'] ?? '')))));
-            $total += max(0, $items - $iFree) * $iFee;
-        }
-
-        if (!empty($x['titik_tambahan'])) {
-            $tk = (int) ceil((float) ($x['titik_km'] ?? 0));
-            $antarKm = (int) ($t->antar_km ?? 20);
-            if ($ex) {
-                $f = (int) ($t->ex_titik ?? 8000);
-            } elseif ($km >= $antarKm) {
-                $f = $lay === 'shop' ? (int) ($t->sh_tt_antar ?? 10000) : (int) ($t->rg_pk_antar ?? 10000);
-            } elseif ($lay === 'shop') {
-                $shFee = (int) ($t->sh_tt_fee ?? 5000);
-                $shKm  = (int) ($t->sh_tt_km ?? 3);
-                $shPer = (int) ($t->sh_tt_per ?? 500);
-                $f = $tk <= $shKm ? $shFee : $shFee + ($tk - $shKm) * $shPer;
-            } else {
-                $rgFee = (int) ($t->rg_pk_fee ?? 3000);
-                $rgKm  = (int) ($t->rg_pk_km ?? 3);
-                $rgPer = (int) ($t->rg_pk_per ?? 500);
-                $f = $tk <= $rgKm ? $rgFee : $rgFee + ($tk - $rgKm) * $rgPer;
-            }
-            $total += $f;
-        }
-
-        if (!empty($x['is_kue'])) {
-            $total += (int) ($t->kue ?? 5000);
-        }
-        if (!empty($x['is_kaca'])) {
-            $total += (int) ($t->kaca ?? 5000);
-        }
-
-        return max(0, $total);
+        return $weights;
     }
 }
