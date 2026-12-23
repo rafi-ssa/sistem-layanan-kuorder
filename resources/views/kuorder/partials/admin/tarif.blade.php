@@ -25,16 +25,32 @@
   .tarif-submit {
     margin-top: 14px;
   }
+  .tarif-err {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 12px;
+  }
 </style>
 
 <div class="card">
+  @if ($errors->any())
+    <div class="tarif-err">
+      @foreach ($errors->all() as $err)
+        <div>• {{ $err }}</div>
+      @endforeach
+    </div>
+  @endif
+
   <form method="POST" action="{{ route('tarif.update') }}">
     @csrf
     @method('PUT')
 
     {{-- 1. TARIF JARAK: REGULER & EXPRESS --}}
     <div class="tarif-section">
-      <div class="tarif-heading">Tarif Jarak · Reguler & Express</div>
+      <div class="tarif-heading">Tarif Jarak · Reguler &amp; Express</div>
       <div class="tarif-sub">Atur tarif dasar, batas kilometer, dan tarif per kilometer untuk layanan Reguler dan Express.</div>
 
       <div class="grid2">
@@ -83,7 +99,7 @@
 
     {{-- 2. BIAYA BERAT & TAMBAHAN PAKET --}}
     <div class="tarif-section">
-      <div class="tarif-heading">Biaya Berat & Tambahan Paket</div>
+      <div class="tarif-heading">Biaya Berat &amp; Tambahan Paket</div>
       <div class="tarif-sub">Batas berat gratis, kelipatan biaya berat, serta biaya tambahan paket lanjutan.</div>
 
       <div class="grid2">
@@ -111,8 +127,8 @@
 
     {{-- 3. BIAYA ITEM BELANJA & TITIK TAMBAHAN --}}
     <div class="tarif-section">
-      <div class="tarif-heading">Biaya Item Belanja & Titik Tambahan</div>
-      <div class="tarif-sub">Batas item belanja gratis dan biaya tambahan jika melebihi batas atau ada titik tambahan.</div>
+      <div class="tarif-heading">Biaya Item Belanja &amp; Titik Tambahan</div>
+      <div class="tarif-sub">Batas item belanja gratis dan biaya tambahan per layanan / titik lanjutan.</div>
 
       <div class="grid2">
         <div>
@@ -125,25 +141,42 @@
         </div>
       </div>
 
-      <div class="tarif-field">
-        <label>Biaya titik tambahan express (Rp)</label>
-        <input name="ex_titik" type="number" step="500" min="0" value="{{ old('ex_titik', $tarif->ex_titik ?? 8000) }}">
+      <div class="grid2 tarif-field">
+        <div>
+          <label>Titik tambahan Reguler (Rp)</label>
+          <input name="rg_pk_fee" type="number" step="500" min="0" value="{{ old('rg_pk_fee', $tarif->rg_pk_fee ?? 3000) }}">
+        </div>
+        <div>
+          <label>Titik tambahan Shopping (Rp)</label>
+          <input name="sh_tt_fee" type="number" step="500" min="0" value="{{ old('sh_tt_fee', $tarif->sh_tt_fee ?? 5000) }}">
+        </div>
+      </div>
+
+      <div class="grid2 tarif-field">
+        <div>
+          <label>Biaya titik tambahan Express (Rp)</label>
+          <input name="ex_titik" type="number" step="500" min="0" value="{{ old('ex_titik', $tarif->ex_titik ?? 8000) }}">
+        </div>
+        <div>
+          <label>Jarak titik tambahan /km (Rp)</label>
+          <input name="rg_pk_per" type="number" step="500" min="0" value="{{ old('rg_pk_per', $tarif->rg_pk_per ?? 500) }}">
+        </div>
       </div>
     </div>
 
     {{-- 4. PENANGANAN KHUSUS & BAGI HASIL RIDER --}}
     <div class="tarif-section">
-      <div class="tarif-heading">Penanganan Khusus & Komisi Rider</div>
-      <div class="tarif-sub">Biaya ekstra untuk barang rentan serta persentase komisi rider.</div>
+      <div class="tarif-heading">Penanganan Khusus &amp; Komisi Rider</div>
+      <div class="tarif-sub">Biaya kue &amp; kaca dinonaktifkan sementara (0). Atur persentase komisi rider.</div>
 
       <div class="grid2">
         <div>
           <label>Tambahan kue / cake (Rp)</label>
-          <input name="kue" type="number" step="500" min="0" value="{{ old('kue', $tarif->kue ?? 5000) }}">
+          <input name="kue" type="number" min="0" value="0" readonly>
         </div>
         <div>
           <label>Tambahan kaca / pecah (Rp)</label>
-          <input name="kaca" type="number" step="500" min="0" value="{{ old('kaca', $tarif->kaca ?? 5000) }}">
+          <input name="kaca" type="number" min="0" value="0" readonly>
         </div>
       </div>
 
@@ -153,6 +186,6 @@
       </div>
     </div>
 
-    <button type="submit" class="btn b-pri tarif-submit">Simpan tarif & kebijakan</button>
+    <button type="submit" class="btn b-pri tarif-submit">Simpan tarif &amp; kebijakan</button>
   </form>
 </div>

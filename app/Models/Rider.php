@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Rider extends Model
 {
@@ -14,6 +15,11 @@ class Rider extends Model
         'sim_berlaku_sampai' => 'date',
         'stnk_berlaku_sampai' => 'date',
     ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
 
     /**
      * Evaluasi status dokumen rider (SIM & STNK):

@@ -6,10 +6,22 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'role', 'is_verified'])]
+#[Fillable([
+    'name',
+    'usaha_nama',
+    'seller_tier',
+    'hp',
+    'area',
+    'alamat_toko',
+    'email',
+    'password',
+    'role',
+    'is_verified',
+])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -23,5 +35,10 @@ class User extends Authenticatable
             'password'          => 'hashed',
             'is_verified'       => 'boolean',
         ];
+    }
+
+    public function rider(): HasOne
+    {
+        return $this->hasOne(Rider::class, 'user_id');
     }
 }

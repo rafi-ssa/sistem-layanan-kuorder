@@ -15,9 +15,10 @@ class TariffCalculatorService
         $jarakKm = max(0.0, (float) ($data['jarak_km'] ?? 0));
         $kmBulat = $jarakKm > 0 ? (int) ceil($jarakKm - 1e-9) : 0;
 
+        // 1. Tarif dasar jarak: Reguler == Shopping, Express == Express Shopping
         $total = $this->tarifJarak($setting, $kmBulat, $isExpress);
 
-        // Biaya beban per paket (kompatibel dengan berat_list comma/semicolon/space separated)
+        // 2. Biaya beban per paket: disamakan per tier (Reguler == Shopping, Express == Express Shopping)
         $weights = $this->parseWeights((string) ($data['berat_list'] ?? '1'));
         $wFree = max(0, (int) ($setting->w_free ?? 10));
         $wStep = max(1, (int) ($setting->w_step ?? 5));
@@ -37,19 +38,18 @@ class TariffCalculatorService
         };
 
         foreach ($weights as $idx => $w) {
-            if ($layanan === 'reguler') {
-                $total += $idx === 0 ? $tier($w) : $nextFee($w);
-            } elseif ($isExpress) {
+            if ($isExpress) {
                 $freePair = $idx < 2 && count($weights) >= 2 && (($weights[0] + $weights[1]) <= $wFree);
                 if (! $freePair) {
                     $total += $tier($w);
                 }
             } else {
-                $total += $tier($w);
+                // Reguler & Shopping sama
+                $total += $idx === 0 ? $tier($w) : $nextFee($w);
             }
         }
 
-        // Biaya item belanja di atas batas gratis
+        // 3. Biaya item belanja di atas batas gratis (khusus Shopping / Express Shopping)
         if ($isBelanja) {
             $lines = preg_split('/\r\n|\r|\n/', (string) ($data['daftar_belanja'] ?? '')) ?: [];
             $items = count(array_filter(array_map('trim', $lines), static fn (string $s): bool => $s !== ''));
@@ -58,41 +58,44 @@ class TariffCalculatorService
             $total += max(0, $items - $iFree) * $iFee;
         }
 
-        // Extra stops dari titik_jemput_list & alamat_tujuan_list (plus kompatibilitas titik_tambahan legacy)
+        // 4. Extra stops:
+        // - Shopping / Express Shopping: maks. 2 titik belanja, 1 tujuan
+        // - Reguler / Express: (maks. 2 jemput & 1 tujuan) ATAU (1 jemput & banyak tujuan)
         $jemputList = is_array($data['titik_jemput_list'] ?? null) ? $data['titik_jemput_list'] : [];
         $tujuanList = is_array($data['alamat_tujuan_list'] ?? null) ? $data['alamat_tujuan_list'] : [];
 
-        $extraJemput = max(0, count($jemputList) - 1);
-        $extraTujuan = max(0, count($tujuanList) - 1);
-        $extraStops = (int) ($data['extra_stops'] ?? ($extraJemput + $extraTujuan));
+        $jemputCount = count($jemputList);
+        $tujuanCount = count($tujuanList);
+
+        if ($isBelanja) {
+            $extraJemput = min(1, max(0, $jemputCount - 1));
+            $extraTujuan = 0;
+        } else {
+            $extraJemput = max(0, $jemputCount - 1);
+            $extraTujuan = max(0, $tujuanCount - 1);
+        }
+
+        $extraStops = isset($data['extra_stops'])
+            ? max(0, (int) $data['extra_stops'])
+            : ($extraJemput + $extraTujuan);
 
         if ($extraStops > 0) {
-            $perStop = $this->tarifExtraStop($setting, $layanan);
-            $total += $extraStops * $perStop;
+            $total += $extraStops * $this->tarifExtraStop($setting, $layanan);
         } elseif (! empty($data['titik_tambahan'])) {
             $total += $this->tarifExtraStop($setting, $layanan);
         }
 
-        // Tambahan jarak titik tambahan jika diisi
+        // 5. Tambahan jarak titik tambahan jika diisi
         $titikKm = max(0.0, (float) ($data['titik_km'] ?? 0));
         if ($titikKm > 0) {
             $titikKmBulat = (int) ceil($titikKm - 1e-9);
             $perKm = $isExpress
                 ? (int) ($setting->je_per ?? 2500)
-                : ($layanan === 'shop'
-                    ? (int) ($setting->sh_tt_per ?? 500)
-                    : (int) ($setting->rg_pk_per ?? 500));
+                : (int) ($setting->rg_pk_per ?? $setting->jr_mid ?? 500);
             $total += $titikKmBulat * max(0, $perKm);
         }
 
-        if (! empty($data['is_kue'])) {
-            $total += max(0, (int) ($setting->kue ?? 5000));
-        }
-
-        if (! empty($data['is_kaca'])) {
-            $total += max(0, (int) ($setting->kaca ?? 5000));
-        }
-
+        // Biaya khusus kue & kaca dinonaktifkan sesuai kesepakatan
         return max(0, (int) round($total));
     }
 

@@ -55,7 +55,7 @@
             <div class="osub">{{ $o->pengirim_nama }} · {{ $o->pengirim_hp }}</div>
         @endif
         @if(! empty($o->pengirim_alamat) || ! empty($o->pengirim_maps_url) || (! is_null($o->pengirim_lat) && ! is_null($o->pengirim_lng)))
-            <div class="osub"><a href="{{ $pMapsUrl }}" target="_blank" rel="noopener">📍 Buka Maps Jemput</a></div>
+            <div class="osub"><a href="{{ $pMapsUrl }}" target="_blank" rel="noopener">📍 Buka Titik Jemput</a></div>
         @endif
 
         @if(count($jemputList) > 1)
@@ -90,7 +90,7 @@
                 <div class="osub">{{ $o->titik_kontak }}</div>
             @endif
             @if($tMapsUrl)
-                <div class="osub"><a href="{{ $tMapsUrl }}" target="_blank" rel="noopener">📍 Buka Maps Titik Tambahan</a></div>
+                <div class="osub"><a href="{{ $tMapsUrl }}" target="_blank" rel="noopener">📍 Buka Titik Tambahan</a></div>
             @endif
         </div>
     @endif
@@ -102,7 +102,7 @@
             <div class="osub">{{ $o->penerima_nama }} · {{ $o->penerima_hp }}</div>
         @endif
         @if(! empty($o->penerima_alamat) || ! empty($o->penerima_maps_url) || (! is_null($o->penerima_lat) && ! is_null($o->penerima_lng)))
-            <div class="osub"><a href="{{ $rMapsUrl }}" target="_blank" rel="noopener">📍 Buka Maps Antar</a></div>
+            <div class="osub"><a href="{{ $rMapsUrl }}" target="_blank" rel="noopener">📍 Buka Titik Antar</a></div>
         @endif
 
         @if(count($tujuanList) > 1)

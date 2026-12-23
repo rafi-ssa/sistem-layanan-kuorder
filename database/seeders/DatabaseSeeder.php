@@ -9,6 +9,8 @@ use App\Models\Rider;
 use App\Models\Setoran;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\RiderBalanceService;
+use App\Services\TariffCalculatorService;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -22,13 +24,9 @@ class DatabaseSeeder extends Seeder
         $hourMs = 3600 * 1000;
         $dayMs = 24 * $hourMs;
 
-        // 1. Pengaturan Tarif & Komisi (jarak + berat/ukuran saja; biaya kue/kaca dinonaktifkan dulu)
+        // 1. Pengaturan Tarif, Berat, Belanja, Multi-Titik & Komisi (kue/kaca = 0)
         $setting = Setting::current();
-        $setting->fill([
-            'dalam_kota' => 10000,
-            'bjb_mtp' => 15000,
-            'bjb_bjm' => 30000,
-            'mtp_bjm' => 25000,
+        $settingPayload = [
             'komisi' => 80,
             'jr_base' => 10000,
             'jr_base_km' => 5,
@@ -42,219 +40,251 @@ class DatabaseSeeder extends Seeder
             'w_step' => 5,
             'w_fee' => 3000,
             'w_next' => 3000,
-            'w_max' => 50,
-            'w_div' => 6000,
             'i_free' => 5,
             'i_fee' => 500,
             'ex_titik' => 8000,
             'rg_pk_fee' => 3000,
-            'rg_pk_km' => 3,
             'rg_pk_per' => 500,
-            'rg_pk_antar' => 10000,
             'sh_tt_fee' => 5000,
-            'sh_tt_km' => 3,
-            'sh_tt_per' => 500,
-            'sh_tt_antar' => 10000,
-            'antar_km' => 20,
             'kue' => 0,
             'kaca' => 0,
-        ]);
+        ];
+        if (Schema::hasTable('settings')) {
+            $settingPayload = array_filter(
+                $settingPayload,
+                static fn (string $col): bool => Schema::hasColumn('settings', $col),
+                ARRAY_FILTER_USE_KEY
+            );
+        }
+        $setting->fill($settingPayload);
         $setting->save();
 
         $komisiPersen = min(100, max(0, (int) ($setting->komisi ?? 80)));
 
-        // 2. Akun User (role: admin, kasir, rider, seller)
-        $admin = User::updateOrCreate(
-            ['email' => 'admin@kuorder.id'],
-            [
-                'name' => 'Admin Kuorder',
-                'password' => Hash::make('password'),
-                'role' => 'admin',
-                'is_verified' => true,
-            ]
-        );
+        $upsertUser = static function (string $email, array $base, array $profile = []): User {
+            $payload = $base;
+            foreach ($profile as $col => $val) {
+                if (Schema::hasColumn('users', $col)) {
+                    $payload[$col] = $val;
+                }
+            }
 
-        $kasir = User::updateOrCreate(
-            ['email' => 'kasir@kuorder.id'],
-            [
-                'name' => 'Kasir Loket Banjarbaru',
-                'password' => Hash::make('password'),
-                'role' => 'kasir',
-                'is_verified' => true,
-            ]
-        );
+            return User::updateOrCreate(['email' => $email], $payload);
+        };
 
-        $seller1 = User::updateOrCreate(
-            ['email' => 'seller1@kuorder.id'],
-            [
-                'name' => 'Dapur Banjar Sejahtera',
-                'password' => Hash::make('password'),
-                'role' => 'seller',
-                'is_verified' => true,
-            ]
-        );
+        $upsertRider = static function (User $user, array $attrs): Rider {
+            $payload = $attrs;
+            if (Schema::hasColumn('riders', 'user_id')) {
+                $payload['user_id'] = $user->id;
+            }
+            if (Schema::hasColumn('riders', 'email')) {
+                $payload['email'] = $user->email;
+            }
 
-        $seller2 = User::updateOrCreate(
-            ['email' => 'seller2@kuorder.id'],
-            [
-                'name' => 'Toko Berkah Martapura',
-                'password' => Hash::make('password'),
-                'role' => 'seller',
-                'is_verified' => true,
-            ]
-        );
+            $lookup = Schema::hasColumn('riders', 'user_id')
+                ? ['user_id' => $user->id]
+                : ['hp' => $attrs['hp']];
 
-        $seller3 = User::updateOrCreate(
-            ['email' => 'seller3@kuorder.id'],
-            [
-                'name' => 'Galeri Sasirangan BJM',
-                'password' => Hash::make('password'),
-                'role' => 'seller',
-                'is_verified' => true,
-            ]
-        );
+            return Rider::updateOrCreate($lookup, $payload);
+        };
 
-        $riderUser1 = User::updateOrCreate(
-            ['email' => 'rider1@kuorder.id'],
-            [
-                'name' => 'Rizky Pratama',
-                'password' => Hash::make('password'),
-                'role' => 'rider',
-                'is_verified' => true,
-            ]
-        );
+        // 2. Akun User (Admin, Kasir, Seller, Rider, Pending)
+        $admin = $upsertUser('admin@kuorder.id', [
+            'name' => 'Admin Kuorder',
+            'password' => Hash::make('password'),
+            'role' => 'admin',
+            'is_verified' => true,
+        ], [
+            'hp' => '08125100001',
+            'area' => 'Banjarbaru',
+        ]);
 
-        $riderUser2 = User::updateOrCreate(
-            ['email' => 'rider2@kuorder.id'],
-            [
-                'name' => 'Fajar Nugroho',
-                'password' => Hash::make('password'),
-                'role' => 'rider',
-                'is_verified' => true,
-            ]
-        );
+        $kasir = $upsertUser('kasir@kuorder.id', [
+            'name' => 'Kasir Loket Banjarbaru',
+            'password' => Hash::make('password'),
+            'role' => 'kasir',
+            'is_verified' => true,
+        ], [
+            'hp' => '08125100000',
+            'area' => 'Banjarbaru',
+        ]);
 
-        $riderUser3 = User::updateOrCreate(
-            ['email' => 'rider3@kuorder.id'],
-            [
-                'name' => 'Dimas Saputra',
-                'password' => Hash::make('password'),
-                'role' => 'rider',
-                'is_verified' => true,
-            ]
-        );
+        $seller1 = $upsertUser('seller1@kuorder.id', [
+            'name' => 'Dapur Banjar Sejahtera',
+            'password' => Hash::make('password'),
+            'role' => 'seller',
+            'is_verified' => true,
+        ], [
+            'usaha_nama' => 'Dapur Banjar Sejahtera',
+            'seller_tier' => 'kontrak',
+            'hp' => '08125101101',
+            'area' => 'Banjarbaru',
+            'alamat_toko' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
+        ]);
 
-        // 3. Data Rider (Rider 1: Peringatan H-21, Rider 2: Ditahan H-4, Rider 3: Aman & Talangan Banyak)
+        $seller2 = $upsertUser('seller2@kuorder.id', [
+            'name' => 'Toko Berkah Martapura',
+            'password' => Hash::make('password'),
+            'role' => 'seller',
+            'is_verified' => true,
+        ], [
+            'usaha_nama' => 'Toko Berkah Martapura',
+            'seller_tier' => 'harian',
+            'hp' => '08134801102',
+            'area' => 'Martapura',
+            'alamat_toko' => 'Jl. Menteri Empat, Martapura',
+        ]);
+
+        $seller3 = $upsertUser('seller3@kuorder.id', [
+            'name' => 'Galeri Sasirangan BJM',
+            'password' => Hash::make('password'),
+            'role' => 'seller',
+            'is_verified' => true,
+        ], [
+            'usaha_nama' => 'Galeri Sasirangan BJM',
+            'seller_tier' => 'outlet',
+            'hp' => '08115008811',
+            'area' => 'Banjarmasin',
+            'alamat_toko' => 'Jl. A. Yani Km 5, Banjarmasin',
+        ]);
+
+        $riderUser1 = $upsertUser('rider1@kuorder.id', [
+            'name' => 'Rizky Pratama',
+            'password' => Hash::make('password'),
+            'role' => 'rider',
+            'is_verified' => true,
+        ], [
+            'hp' => '08125501001',
+            'area' => 'Banjarbaru',
+        ]);
+
+        $riderUser2 = $upsertUser('rider2@kuorder.id', [
+            'name' => 'Fajar Nugroho',
+            'password' => Hash::make('password'),
+            'role' => 'rider',
+            'is_verified' => true,
+        ], [
+            'hp' => '08134802002',
+            'area' => 'Martapura',
+        ]);
+
+        $riderUser3 = $upsertUser('rider3@kuorder.id', [
+            'name' => 'Dimas Saputra',
+            'password' => Hash::make('password'),
+            'role' => 'rider',
+            'is_verified' => true,
+        ], [
+            'hp' => '08115003003',
+            'area' => 'Banjarbaru',
+        ]);
+
+        $pendingRiderUser = $upsertUser('mitra.pending@kuorder.id', [
+            'name' => 'Hendra Mitra',
+            'password' => Hash::make('password'),
+            'role' => 'rider',
+            'is_verified' => false,
+        ], [
+            'hp' => '08125509991',
+            'area' => 'Banjarbaru',
+        ]);
+
+        $upsertUser('seller.pending@kuorder.id', [
+            'name' => 'Warung Kopi Loktabat',
+            'password' => Hash::make('password'),
+            'role' => 'seller',
+            'is_verified' => false,
+        ], [
+            'usaha_nama' => 'Warung Kopi Loktabat',
+            'seller_tier' => 'harian',
+            'hp' => '08125509992',
+            'area' => 'Banjarbaru',
+            'alamat_toko' => 'Jl. A. Yani Km 32, Banjarbaru',
+        ]);
+
+        // 3. Profil Rider
         $today = Carbon::today();
 
-        $rider1 = Rider::updateOrCreate(
-            ['user_id' => $riderUser1->id],
-            [
-                'nama' => 'Rizky Pratama',
-                'hp' => '08125501001',
-                'kendaraan' => 'Motor',
-                'plat' => 'DA 6102 BJB',
-                'area' => 'Banjarbaru',
-                'online' => true,
-                'daftar' => $nowMs - (60 * $dayMs),
-                'terakhir' => $nowMs - (10 * 60 * 1000),
-                'nik_ktp' => '6371041205980001',
-                'no_sim' => '980512630114',
-                'jenis_sim' => 'C',
-                'sim_berlaku_sampai' => $today->copy()->addDays(21)->toDateString(),
-                'no_stnk' => 'STNK-BJB-61029',
-                'stnk_berlaku_sampai' => $today->copy()->addMonths(8)->toDateString(),
-                'catatan_dokumen' => 'SIM akan diperpanjang bulan ini.',
-                'status_dokumen' => 'terverifikasi',
-                'catatan_admin_dokumen' => 'Dokumen lengkap. Segera perbarui SIM sebelum H-7.',
-                'dokumen_diverifikasi_at' => now()->subDays(5),
-                'dokumen_diverifikasi_oleh' => $admin->id,
-            ]
-        );
-
-        $rider2 = Rider::updateOrCreate(
-            ['user_id' => $riderUser2->id],
-            [
-                'nama' => 'Fajar Nugroho',
-                'hp' => '08134802002',
-                'kendaraan' => 'Motor',
-                'plat' => 'DA 4890 MTP',
-                'area' => 'Martapura',
-                'online' => false,
-                'daftar' => $nowMs - (75 * $dayMs),
-                'terakhir' => $nowMs - (3 * $hourMs),
-                'nik_ktp' => '6303052108960004',
-                'no_sim' => '960821630229',
-                'jenis_sim' => 'C',
-                'sim_berlaku_sampai' => $today->copy()->addMonths(5)->toDateString(),
-                'no_stnk' => 'STNK-MTP-48901',
-                'stnk_berlaku_sampai' => $today->copy()->addDays(4)->toDateString(),
-                'catatan_dokumen' => 'Pajak STNK sedang diurus di Samsat.',
-                'status_dokumen' => 'ditolak',
-                'catatan_admin_dokumen' => 'STNK sisa 4 hari (batas tahan <= 7 hari). Akun ditahan sampai STNK diperbarui.',
-                'dokumen_diverifikasi_at' => now()->subDay(),
-                'dokumen_diverifikasi_oleh' => $admin->id,
-            ]
-        );
-
-        $rider3 = Rider::updateOrCreate(
-            ['user_id' => $riderUser3->id],
-            [
-                'nama' => 'Dimas Saputra',
-                'hp' => '08115003003',
-                'kendaraan' => 'Motor',
-                'plat' => 'DA 3319 BJM',
-                'area' => 'Banjarbaru',
-                'online' => true,
-                'daftar' => $nowMs - (40 * $dayMs),
-                'terakhir' => $nowMs - (5 * 60 * 1000),
-                'nik_ktp' => '6371021503970008',
-                'no_sim' => '970315630331',
-                'jenis_sim' => 'C',
-                'sim_berlaku_sampai' => $today->copy()->addMonths(14)->toDateString(),
-                'no_stnk' => 'STNK-BJM-33190',
-                'stnk_berlaku_sampai' => $today->copy()->addMonths(11)->toDateString(),
-                'catatan_dokumen' => 'Dokumen aktif semua.',
-                'status_dokumen' => 'terverifikasi',
-                'catatan_admin_dokumen' => 'Dokumen valid dan aktif.',
-                'dokumen_diverifikasi_at' => now()->subDays(10),
-                'dokumen_diverifikasi_oleh' => $admin->id,
-            ]
-        );
-
-        // 4. Histori Setoran Lama (batas periode berjalan)
-        Setoran::whereIn('rider_id', [$rider1->id, $rider2->id, $rider3->id])->delete();
-        $batasPeriode = $nowMs - (4 * $dayMs);
-
-        Setoran::create([
-            'rider_id' => $rider1->id,
-            'oleh_admin' => $admin->id,
-            'jumlah' => 112000,
-            'cod' => 100000,
-            'ongkir' => 40000,
-            'hak_rider' => 28000,
-            'jumlah_order' => 2,
-            'waktu' => $batasPeriode,
-            'sampai' => $batasPeriode,
+        $rider1 = $upsertRider($riderUser1, [
+            'nama' => 'Rizky Pratama',
+            'hp' => '08125501001',
+            'kendaraan' => 'Motor',
+            'plat' => 'DA 6102 BJB',
+            'area' => 'Banjarbaru',
+            'online' => true,
+            'daftar' => $nowMs - (60 * $dayMs),
+            'terakhir' => $nowMs - (10 * 60 * 1000),
+            'nik_ktp' => '6371041205980001',
+            'no_sim' => '980512630114',
+            'jenis_sim' => 'C',
+            'sim_berlaku_sampai' => $today->copy()->addDays(21)->toDateString(),
+            'no_stnk' => 'STNK-BJB-61029',
+            'stnk_berlaku_sampai' => $today->copy()->addMonths(8)->toDateString(),
+            'catatan_dokumen' => 'SIM akan diperpanjang bulan ini.',
+            'status_dokumen' => 'terverifikasi',
+            'catatan_admin_dokumen' => 'Dokumen lengkap. Segera perbarui SIM sebelum H-7.',
+            'dokumen_diverifikasi_at' => now()->subDays(5),
+            'dokumen_diverifikasi_oleh' => $admin->id,
         ]);
 
-        Setoran::create([
-            'rider_id' => $rider3->id,
-            'oleh_admin' => $admin->id,
-            'jumlah' => 64000,
-            'cod' => 60000,
-            'ongkir' => 20000,
-            'hak_rider' => 16000,
-            'jumlah_order' => 1,
-            'waktu' => $batasPeriode,
-            'sampai' => $batasPeriode,
+        $rider2 = $upsertRider($riderUser2, [
+            'nama' => 'Fajar Nugroho',
+            'hp' => '08134802002',
+            'kendaraan' => 'Motor',
+            'plat' => 'DA 4890 MTP',
+            'area' => 'Martapura',
+            'online' => false,
+            'daftar' => $nowMs - (75 * $dayMs),
+            'terakhir' => $nowMs - (3 * $hourMs),
+            'nik_ktp' => '6303052108960004',
+            'no_sim' => '960821630229',
+            'jenis_sim' => 'C',
+            'sim_berlaku_sampai' => $today->copy()->addMonths(5)->toDateString(),
+            'no_stnk' => 'STNK-MTP-48901',
+            'stnk_berlaku_sampai' => $today->copy()->addDays(4)->toDateString(),
+            'catatan_dokumen' => 'Pajak STNK sedang diurus di Samsat.',
+            'status_dokumen' => 'ditolak',
+            'catatan_admin_dokumen' => 'STNK sisa 4 hari (batas tahan <= 7 hari). Akun ditahan sampai STNK diperbarui.',
+            'dokumen_diverifikasi_at' => now()->subDay(),
+            'dokumen_diverifikasi_oleh' => $admin->id,
         ]);
 
-        // 5. 18 Data Order Realistis (Jarak + Berat/Ukuran saja, tanpa biaya khusus kue/kaca)
-        $hasSumberModal = Schema::hasColumn('orders', 'sumber_modal');
-        $hasJemputList = Schema::hasColumn('orders', 'titik_jemput_list');
-        $hasTujuanList = Schema::hasColumn('orders', 'alamat_tujuan_list');
+        $rider3 = $upsertRider($riderUser3, [
+            'nama' => 'Dimas Saputra',
+            'hp' => '08115003003',
+            'kendaraan' => 'Motor',
+            'plat' => 'DA 3319 BJM',
+            'area' => 'Banjarbaru',
+            'online' => true,
+            'daftar' => $nowMs - (40 * $dayMs),
+            'terakhir' => $nowMs - (5 * 60 * 1000),
+            'nik_ktp' => '6371021503970008',
+            'no_sim' => '970315630331',
+            'jenis_sim' => 'C',
+            'sim_berlaku_sampai' => $today->copy()->addMonths(14)->toDateString(),
+            'no_stnk' => 'STNK-BJM-33190',
+            'stnk_berlaku_sampai' => $today->copy()->addMonths(11)->toDateString(),
+            'catatan_dokumen' => 'Dokumen aktif semua.',
+            'status_dokumen' => 'terverifikasi',
+            'catatan_admin_dokumen' => 'Dokumen valid dan aktif.',
+            'dokumen_diverifikasi_at' => now()->subDays(10),
+            'dokumen_diverifikasi_oleh' => $admin->id,
+        ]);
 
+        $upsertRider($pendingRiderUser, [
+            'nama' => 'Hendra Mitra',
+            'hp' => '08125509991',
+            'kendaraan' => 'Honda Vario',
+            'plat' => 'DA 7781 BJB',
+            'area' => 'Banjarbaru',
+            'online' => false,
+            'daftar' => $nowMs - $dayMs,
+            'terakhir' => $nowMs - $dayMs,
+            'sim_berlaku_sampai' => $today->copy()->addMonths(10)->toDateString(),
+            'stnk_berlaku_sampai' => $today->copy()->addDays(6)->toDateString(),
+            'status_dokumen' => 'menunggu',
+        ]);
+
+        // 4. 18 Order Operasional (ongkir dihitung langsung via TariffCalculatorService)
         $orderSpecs = [
             [
                 'kode' => 'KUSEED101',
@@ -277,15 +307,13 @@ class DatabaseSeeder extends Seeder
                 'pengirim_alamat' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
                 'pengirim_lat' => -3.4421500,
                 'pengirim_lng' => 114.8312400,
-                'titik_jemput_list' => [
-                    [
-                        'area' => 'Banjarbaru',
-                        'alamat' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
-                        'hp' => '08125101101',
-                        'lat' => -3.4421500,
-                        'lng' => 114.8312400,
-                    ],
-                ],
+                'titik_jemput_list' => [[
+                    'area' => 'Banjarbaru',
+                    'alamat' => 'Jl. A. Yani Km 33, Loktabat Selatan, Banjarbaru',
+                    'hp' => '08125101101',
+                    'lat' => -3.4421500,
+                    'lng' => 114.8312400,
+                ]],
                 'penerima_nama' => 'Budi Santoso',
                 'penerima_hp' => '08125101999',
                 'penerima_area' => 'Banjarbaru',
@@ -293,27 +321,12 @@ class DatabaseSeeder extends Seeder
                 'penerima_lat' => -3.4389100,
                 'penerima_lng' => 114.8510200,
                 'alamat_tujuan_list' => [
-                    [
-                        'nama' => 'Budi Santoso',
-                        'hp' => '08125101999',
-                        'area' => 'Banjarbaru',
-                        'alamat' => 'Jl. Panglima Batur No. 18, Banjarbaru',
-                        'lat' => -3.4389100,
-                        'lng' => 114.8510200,
-                    ],
-                    [
-                        'nama' => 'Kantor Cabang BJB',
-                        'hp' => '08125101998',
-                        'area' => 'Banjarbaru',
-                        'alamat' => 'Jl. RO Ulin No. 5, Banjarbaru',
-                        'lat' => -3.4461000,
-                        'lng' => 114.8265000,
-                    ],
+                    ['nama' => 'Budi Santoso', 'hp' => '08125101999', 'area' => 'Banjarbaru', 'alamat' => 'Jl. Panglima Batur No. 18, Banjarbaru', 'lat' => -3.4389100, 'lng' => 114.8510200],
+                    ['nama' => 'Kantor Cabang BJB', 'hp' => '08125101998', 'area' => 'Banjarbaru', 'alamat' => 'Jl. RO Ulin No. 5, Banjarbaru', 'lat' => -3.4461000, 'lng' => 114.8265000],
                 ],
                 'barang' => 'Paket Nasi Kotak (15 pcs)',
                 'cod' => 150000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 15000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Budi Santoso',
@@ -326,11 +339,10 @@ class DatabaseSeeder extends Seeder
                 'layanan' => 'shop',
                 'jarak_km' => 5.1,
                 'berat_list' => '6',
+                'daftar_belanja' => "Tepung terigu\nMentega\nGula halus\nTelur\nVanili\nBaking powder",
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller2->id,
-                'nama_pemesan' => 'Toko Berkah Martapura',
-                'hp_pemesan' => '08134801102',
                 'pengirim_nama' => 'Toko Berkah Martapura',
                 'pengirim_hp' => '08134801102',
                 'pengirim_area' => 'Martapura',
@@ -348,7 +360,6 @@ class DatabaseSeeder extends Seeder
                 'estimasi_belanja' => 85000,
                 'cod' => 85000,
                 'sumber_modal' => 'rider',
-                'ongkir' => 20000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Hendra Wijaya',
@@ -364,8 +375,6 @@ class DatabaseSeeder extends Seeder
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $kasir->id,
-                'nama_pemesan' => 'Siti Aminah',
-                'hp_pemesan' => '08125102888',
                 'pengirim_nama' => 'Loket Kasir Banjarbaru',
                 'pengirim_hp' => '08125100000',
                 'pengirim_area' => 'Banjarbaru',
@@ -381,7 +390,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Dokumen Kontrak & Parcel',
                 'cod' => 0,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 20000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'Transfer',
                 'kasir_metode' => 'Transfer',
@@ -415,7 +423,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Snack Box Rapat',
                 'cod' => 95000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 15000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Rina Marlina',
@@ -428,6 +435,7 @@ class DatabaseSeeder extends Seeder
                 'layanan' => 'express_belanja',
                 'jarak_km' => 4.8,
                 'berat_list' => '2',
+                'daftar_belanja' => "Paracetamol\nVitamin C",
                 'status' => 'selesai',
                 'rider_id' => $rider1->id,
                 'dibuat_oleh' => $seller2->id,
@@ -448,7 +456,6 @@ class DatabaseSeeder extends Seeder
                 'estimasi_belanja' => 65000,
                 'cod' => 65000,
                 'sumber_modal' => 'rider',
-                'ongkir' => 18000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Ibu Kartini',
@@ -479,7 +486,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Baju Batik & Kopiah',
                 'cod' => 110000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 22000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Fauzan Azmi',
@@ -492,6 +498,7 @@ class DatabaseSeeder extends Seeder
                 'layanan' => 'shop',
                 'jarak_km' => 6.5,
                 'berat_list' => '12',
+                'daftar_belanja' => "Ayam potong\nBawang merah\nBawang putih\nCabai\nJahe\nKunyit",
                 'status' => 'selesai',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller1->id,
@@ -512,7 +519,6 @@ class DatabaseSeeder extends Seeder
                 'estimasi_belanja' => 140000,
                 'cod' => 140000,
                 'sumber_modal' => 'rider',
-                'ongkir' => 20000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'QRIS',
                 'diterima_oleh' => 'Chef Arman',
@@ -543,7 +549,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Hampers Kain Tenun',
                 'cod' => 0,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 35000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'Transfer',
                 'diterima_oleh' => 'Satpam Pos 1',
@@ -556,6 +561,7 @@ class DatabaseSeeder extends Seeder
                 'layanan' => 'shop',
                 'jarak_km' => 4.0,
                 'berat_list' => '8',
+                'daftar_belanja' => "Susu formula\nPopok",
                 'status' => 'selesai',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller2->id,
@@ -576,7 +582,6 @@ class DatabaseSeeder extends Seeder
                 'estimasi_belanja' => 125000,
                 'cod' => 125000,
                 'sumber_modal' => 'rider',
-                'ongkir' => 18000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Yuniarti',
@@ -603,11 +608,10 @@ class DatabaseSeeder extends Seeder
                 'penerima_area' => 'Martapura',
                 'penerima_alamat' => 'Jl. Tanjung Rema, Martapura',
                 'penerima_lat' => -3.4152000,
-                'penerima_lng' => 114.8475000,
+                'pengirim_lng' => 114.8475000,
                 'barang' => 'Atribut & Jaket Mitra',
                 'cod' => 50000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 15000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'diterima_oleh' => 'Bagus Setiawan',
@@ -640,7 +644,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Box Roti & Brownies',
                 'cod' => 85000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 17000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'rider_lat' => -3.4439000,
@@ -654,6 +657,7 @@ class DatabaseSeeder extends Seeder
                 'layanan' => 'shop',
                 'jarak_km' => 4.6,
                 'berat_list' => '5',
+                'daftar_belanja' => "Soto Banjar 4 porsi\nKetupat",
                 'status' => 'diambil',
                 'rider_id' => $rider3->id,
                 'dibuat_oleh' => $seller2->id,
@@ -674,7 +678,6 @@ class DatabaseSeeder extends Seeder
                 'estimasi_belanja' => 92000,
                 'cod' => 92000,
                 'sumber_modal' => 'rider',
-                'ongkir' => 18000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
                 'rider_lat' => -3.4501000,
@@ -706,7 +709,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Kain Sasirangan & Aksesoris',
                 'cod' => 0,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 25000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'QRIS',
             ],
@@ -738,7 +740,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Sparepart Motor',
                 'cod' => 175000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 19000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
             ],
@@ -768,7 +769,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Parcel & Hampers',
                 'cod' => 120000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 36000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
             ],
@@ -780,6 +780,7 @@ class DatabaseSeeder extends Seeder
                 'layanan' => 'shop',
                 'jarak_km' => 3.2,
                 'berat_list' => '2',
+                'daftar_belanja' => "Roti tawar\nSelai stroberi",
                 'status' => 'baru',
                 'rider_id' => null,
                 'dibuat_oleh' => $seller2->id,
@@ -800,7 +801,6 @@ class DatabaseSeeder extends Seeder
                 'estimasi_belanja' => 55000,
                 'cod' => 55000,
                 'sumber_modal' => 'rider',
-                'ongkir' => 13000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
             ],
@@ -830,7 +830,6 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Seragam Pengajian (10 Set)',
                 'cod' => 250000,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 30000,
                 'bayar' => 'tunai_kurir',
                 'metode_bayar' => 'Tunai',
             ],
@@ -860,16 +859,33 @@ class DatabaseSeeder extends Seeder
                 'barang' => 'Perlengkapan Rumah',
                 'cod' => 0,
                 'sumber_modal' => 'kantor',
-                'ongkir' => 13000,
                 'bayar' => 'lunas',
                 'metode_bayar' => 'Tunai',
                 'alasan_batal' => 'Pelanggan menunda jadwal pengiriman.',
             ],
         ];
 
+        $tariffCalc = app(TariffCalculatorService::class);
+        $hasSumberModal = Schema::hasColumn('orders', 'sumber_modal');
+        $hasJemputList = Schema::hasColumn('orders', 'titik_jemput_list');
+        $hasTujuanList = Schema::hasColumn('orders', 'alamat_tujuan_list');
+
         $createdOrders = [];
         foreach ($orderSpecs as $spec) {
-            $ongkir = (int) $spec['ongkir'];
+            $titikJemputList = $spec['titik_jemput_list'] ?? [];
+            $alamatTujuanList = $spec['alamat_tujuan_list'] ?? [];
+
+            $ongkir = $tariffCalc->hitungOngkir($setting, [
+                'layanan' => (string) $spec['layanan'],
+                'jarak_km' => (float) $spec['jarak_km'],
+                'berat_list' => (string) ($spec['berat_list'] ?? '1'),
+                'daftar_belanja' => (string) ($spec['daftar_belanja'] ?? ''),
+                'titik_jemput_list' => $titikJemputList,
+                'alamat_tujuan_list' => $alamatTujuanList,
+                'titik_tambahan' => ! empty($spec['titik_tambahan']),
+                'titik_km' => (float) ($spec['titik_km'] ?? 0),
+            ]);
+
             $pendapatan = $spec['status'] === 'selesai'
                 ? (int) round($ongkir * $komisiPersen / 100)
                 : 0;
@@ -896,13 +912,13 @@ class DatabaseSeeder extends Seeder
             $pengirimLng = $spec['pengirim_lng'] ?? null;
             $pengirimMapsUrl = ($pengirimLat !== null && $pengirimLng !== null)
                 ? "https://www.google.com/maps/search/?api=1&query={$pengirimLat},{$pengirimLng}"
-                : ($spec['pengirim_maps_url'] ?? null);
+                : null;
 
             $penerimaLat = $spec['penerima_lat'] ?? null;
             $penerimaLng = $spec['penerima_lng'] ?? null;
             $penerimaMapsUrl = ($penerimaLat !== null && $penerimaLng !== null)
                 ? "https://www.google.com/maps/search/?api=1&query={$penerimaLat},{$penerimaLng}"
-                : ($spec['penerima_maps_url'] ?? null);
+                : null;
 
             $riderLat = $spec['rider_lat'] ?? null;
             $riderLng = $spec['rider_lng'] ?? null;
@@ -964,18 +980,48 @@ class DatabaseSeeder extends Seeder
             if ($hasSumberModal) {
                 $payload['sumber_modal'] = $spec['sumber_modal'] ?? 'kantor';
             }
-            if ($hasJemputList && isset($spec['titik_jemput_list'])) {
-                $payload['titik_jemput_list'] = $spec['titik_jemput_list'];
+            if ($hasJemputList && $titikJemputList !== []) {
+                $payload['titik_jemput_list'] = $titikJemputList;
             }
-            if ($hasTujuanList && isset($spec['alamat_tujuan_list'])) {
-                $payload['alamat_tujuan_list'] = $spec['alamat_tujuan_list'];
+            if ($hasTujuanList && $alamatTujuanList !== []) {
+                $payload['alamat_tujuan_list'] = $alamatTujuanList;
             }
 
-            $order = Order::updateOrCreate(['kode' => $spec['kode']], $payload);
-            $createdOrders[$spec['kode']] = $order;
+            if (Schema::hasTable('orders')) {
+                $payload = array_filter(
+                    $payload,
+                    static fn (string $col): bool => Schema::hasColumn('orders', $col),
+                    ARRAY_FILTER_USE_KEY
+                );
+            }
+
+            $createdOrders[$spec['kode']] = Order::updateOrCreate(['kode' => $spec['kode']], $payload);
         }
 
-        // 6. Contoh Chat pada Order Aktif (pakai sender_* sesuai skema lama)
+        // 5. Histori Setoran awal (di-reconcile memakai RiderBalanceService)
+        Setoran::whereIn('rider_id', [$rider1->id, $rider2->id, $rider3->id])->delete();
+        $batasPeriode = $nowMs - (4 * $dayMs);
+
+        /** @var RiderBalanceService $balanceService */
+        $balanceService = app(RiderBalanceService::class);
+        $allOrders = Order::all();
+
+        foreach ([$rider1->id, $rider3->id] as $riderId) {
+            $saldo = $balanceService->hitungSaldo($riderId, $allOrders, collect());
+            Setoran::create([
+                'rider_id' => $riderId,
+                'oleh_admin' => $admin->id,
+                'jumlah' => (int) ($saldo['net'] ?? 0),
+                'cod' => (int) ($saldo['cod'] ?? 0),
+                'ongkir' => (int) ($saldo['ong'] ?? 0),
+                'hak_rider' => (int) ($saldo['hak'] ?? 0),
+                'jumlah_order' => (int) ($saldo['n'] ?? 0),
+                'waktu' => $batasPeriode,
+                'sampai' => $batasPeriode,
+            ]);
+        }
+
+        // 6. Contoh Chat pada Order Aktif
         if (! empty($createdOrders['KUSEED111']) && Schema::hasTable('order_messages')) {
             $o111 = $createdOrders['KUSEED111'];
             OrderMessage::where('order_id', $o111->id)->delete();

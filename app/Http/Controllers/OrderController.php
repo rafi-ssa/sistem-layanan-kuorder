@@ -13,6 +13,7 @@ use App\Services\RiderBalanceService;
 use App\Services\TariffCalculatorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class OrderController extends Controller
@@ -25,10 +26,10 @@ class OrderController extends Controller
     ];
 
     public const LAYANAN = [
-        'reguler' => ['nama' => 'Reguler', 'sub' => 'Barang siap, rider ambil dan antar'],
-        'express' => ['nama' => 'Express Pengiriman', 'sub' => 'Prioritas, barang siap'],
-        'express_belanja' => ['nama' => 'Express Belanja', 'sub' => 'Prioritas, rider belanja'],
-        'shop' => ['nama' => 'Reguler Belanja', 'sub' => 'Rider belanja dan antar'],
+        'reguler' => ['nama' => 'Reguler', 'sub' => 'Maks. 2 jemput ke 1 tujuan, atau 1 jemput ke banyak tujuan'],
+        'express' => ['nama' => 'Express', 'sub' => 'Prioritas, pola titik sama seperti Reguler'],
+        'express_belanja' => ['nama' => 'Express Shopping', 'sub' => 'Prioritas, maks. 2 titik belanja ke 1 tujuan'],
+        'shop' => ['nama' => 'Shopping', 'sub' => 'Maks. 2 titik belanja ke 1 tempat tujuan'],
     ];
 
     public const METODE_BAYAR = ['Tunai', 'QRIS', 'Transfer', 'Bayar di tujuan'];
@@ -83,6 +84,36 @@ class OrderController extends Controller
                 ->implode(' ');
 
             return 'Akun rider ditahan sementara: '.($pesan ?: 'masa berlaku dokumen <= 7 hari atau sudah lewat.');
+        }
+
+        return null;
+    }
+
+    /**
+     * Validasi pola multi-titik:
+     * - Shopping (shop, express_belanja): maks. 2 titik jemput & 1 tujuan.
+     * - Reguler (reguler, express): (maks. 2 jemput & 1 tujuan) ATAU (1 jemput & banyak tujuan).
+     */
+    private function validateMultiPointPattern(string $layanan, int $jemputCount, int $tujuanCount): ?string
+    {
+        $isShop = in_array($layanan, ['shop', 'express_belanja'], true);
+
+        if ($isShop) {
+            if ($jemputCount > 2) {
+                return 'Layanan Shopping maksimal 2 titik belanja/pengambilan.';
+            }
+            if ($tujuanCount > 1) {
+                return 'Layanan Shopping hanya bisa diantar ke 1 alamat tujuan.';
+            }
+
+            return null;
+        }
+
+        $validModeA = ($jemputCount <= 2 && $tujuanCount === 1);
+        $validModeB = ($jemputCount === 1 && $tujuanCount >= 1);
+
+        if (! ($validModeA || $validModeB)) {
+            return 'Reguler hanya mendukung maks. 2 titik jemput ke 1 tujuan, atau 1 titik jemput ke banyak tujuan.';
         }
 
         return null;
@@ -196,11 +227,11 @@ class OrderController extends Controller
             : null;
 
         $pendingUsers = $isAdmin
-            ? User::where('is_verified', false)->orderByDesc('created_at')->get()
+            ? User::with('rider')->where('is_verified', false)->orderByDesc('created_at')->get()
             : collect();
 
         $verifiedUsers = $isAdmin
-            ? User::where('is_verified', true)->orderByDesc('created_at')->get()
+            ? User::with('rider')->where('is_verified', true)->orderByDesc('created_at')->get()
             : collect();
 
         return view('kuorder.index', [
@@ -237,6 +268,7 @@ class OrderController extends Controller
             'daftar_belanja' => ['nullable', 'string'],
             'estimasi_belanja' => ['nullable', 'numeric', 'min:0'],
             'jika_kosong' => ['nullable', 'string', 'max:80'],
+            'sumber_modal' => ['nullable', 'in:kantor,rider'],
             'is_kue' => ['nullable', 'boolean'],
             'is_kaca' => ['nullable', 'boolean'],
             'titik_tambahan' => ['nullable', 'boolean'],
@@ -245,7 +277,7 @@ class OrderController extends Controller
             'titik_km' => ['nullable', 'numeric', 'min:0'],
             'metode_bayar' => ['nullable', 'string', 'max:30'],
 
-            // Pengirim / titik jemput utama (kompatibel dengan form lama)
+            // Pengirim / titik jemput utama
             'pNama' => ['nullable', 'string', 'max:120'],
             'pHp' => ['nullable', 'string', 'max:30'],
             'pArea' => ['nullable', 'string', 'max:120'],
@@ -264,7 +296,7 @@ class OrderController extends Controller
             'jemput_points.*.lat' => ['nullable', 'numeric', 'between:-90,90'],
             'jemput_points.*.lng' => ['nullable', 'numeric', 'between:-180,180'],
 
-            // Penerima / alamat tujuan utama (kompatibel dengan form lama)
+            // Penerima / alamat tujuan utama
             'rNama' => ['nullable', 'string', 'max:120'],
             'rHp' => ['nullable', 'string', 'max:30'],
             'rArea' => ['nullable', 'string', 'max:120'],
@@ -283,7 +315,7 @@ class OrderController extends Controller
             'tujuan_points.*.lat' => ['nullable', 'numeric', 'between:-90,90'],
             'tujuan_points.*.lng' => ['nullable', 'numeric', 'between:-180,180'],
 
-            // Data Pemesan (no. 4)
+            // Data Pemesan
             'pemesan_nama' => ['nullable', 'string', 'max:120'],
             'pemesan_hp' => ['nullable', 'string', 'max:30'],
             'pemesan_email' => ['nullable', 'email', 'max:150'],
@@ -380,6 +412,12 @@ class OrderController extends Controller
         if ($jemputRaw->isEmpty() || $tujuanRaw->isEmpty()) {
             return redirect()->back()->withInput()->withErrors([
                 'pAlamat' => 'Minimal isi 1 titik pengambilan dan 1 alamat pengantaran.',
+            ]);
+        }
+
+        if ($patternError = $this->validateMultiPointPattern($lay, $jemputRaw->count(), $tujuanRaw->count())) {
+            return redirect()->back()->withInput()->withErrors([
+                'layanan' => $patternError,
             ]);
         }
 
@@ -484,8 +522,8 @@ class OrderController extends Controller
             'extra_stops' => $extraStops,
             'titik_tambahan' => $request->boolean('titik_tambahan'),
             'titik_km' => $titikKm,
-            'is_kue' => $request->boolean('is_kue'),
-            'is_kaca' => $request->boolean('is_kaca'),
+            'is_kue' => false,
+            'is_kaca' => false,
         ]);
 
         $ongkir = ($isStaff && isset($data['ongkir']) && $data['ongkir'] !== null && $data['ongkir'] !== '')
@@ -529,7 +567,7 @@ class OrderController extends Controller
                 : 'Pemesan: '.$pemesanCatatan;
         }
 
-        Order::create([
+        $orderPayload = [
             'kode' => $kode,
             'dibuat' => $now,
             'sumber' => $sumber,
@@ -564,8 +602,8 @@ class OrderController extends Controller
             'daftar_belanja' => trim($data['daftar_belanja'] ?? ''),
             'estimasi_belanja' => (int) ($data['estimasi_belanja'] ?? 0),
             'jika_kosong' => $data['jika_kosong'] ?? null,
-            'is_kue' => $request->boolean('is_kue'),
-            'is_kaca' => $request->boolean('is_kaca'),
+            'is_kue' => false,
+            'is_kaca' => false,
             'titik_tambahan' => $titikOn,
             'titik_alamat' => $titikAlamat,
             'titik_maps_url' => $tPoint['maps_url'],
@@ -584,7 +622,13 @@ class OrderController extends Controller
             'kasir_diterima' => $kasirDiterima,
             'kasir_kembali' => $kasirKembali,
             'log_waktu' => $logWaktu,
-        ]);
+        ];
+
+        if (Schema::hasColumn('orders', 'sumber_modal')) {
+            $orderPayload['sumber_modal'] = $data['sumber_modal'] ?? 'kantor';
+        }
+
+        Order::create($orderPayload);
 
         $request->session()->put('ku_kode', $kode);
 
@@ -843,6 +887,7 @@ class OrderController extends Controller
         $pArea = trim((string) ($data['pArea'] ?? ''));
         $rAlamat = trim((string) ($data['rAlamat'] ?? ''));
         $rArea = trim((string) ($data['rArea'] ?? ''));
+        $layanan = (string) ($data['layanan'] ?? 'reguler');
 
         $pPoint = $this->mapsService->resolveLocation(
             $data['pMapsUrl'] ?? null,
@@ -901,13 +946,24 @@ class OrderController extends Controller
             $titikKm = $tDist['km'];
         }
 
-        $jemputList = is_array($data['jemput_points'] ?? null) ? $data['jemput_points'] : [];
-        $tujuanList = is_array($data['tujuan_points'] ?? null) ? $data['tujuan_points'] : [];
-        $extraStops = max(0, count($jemputList) - 1) + max(0, count($tujuanList) - 1);
+        $jemputList = collect(is_array($data['jemput_points'] ?? null) ? $data['jemput_points'] : [])
+            ->filter(fn ($row) => is_array($row) && (trim((string) ($row['alamat'] ?? '')) !== '' || ! empty($row['maps_url'])))
+            ->values()
+            ->all();
+        $tujuanList = collect(is_array($data['tujuan_points'] ?? null) ? $data['tujuan_points'] : [])
+            ->filter(fn ($row) => is_array($row) && (trim((string) ($row['alamat'] ?? '')) !== '' || ! empty($row['maps_url'])))
+            ->values()
+            ->all();
+
+        $jemputCount = max(1, count($jemputList));
+        $tujuanCount = max(1, count($tujuanList));
+        $patternError = $this->validateMultiPointPattern($layanan, $jemputCount, $tujuanCount);
+
+        $extraStops = max(0, $jemputCount - 1) + max(0, $tujuanCount - 1);
 
         $setting = Setting::current();
         $ongkir = $this->tariffService->hitungOngkir($setting, [
-            'layanan' => $data['layanan'] ?? 'reguler',
+            'layanan' => $layanan,
             'jarak_km' => $dist['km'],
             'berat_list' => $data['berat_list'] ?? '1',
             'daftar_belanja' => $data['daftar_belanja'] ?? '',
@@ -916,12 +972,13 @@ class OrderController extends Controller
             'extra_stops' => $extraStops,
             'titik_tambahan' => $titikOn,
             'titik_km' => $titikKm,
-            'is_kue' => $request->boolean('is_kue'),
-            'is_kaca' => $request->boolean('is_kaca'),
+            'is_kue' => false,
+            'is_kaca' => false,
         ]);
 
         return response()->json([
-            'ok' => true,
+            'ok' => $patternError === null,
+            'pattern_error' => $patternError,
             'pengirim' => $pPoint,
             'penerima' => $rPoint,
             'titik' => $tPoint,

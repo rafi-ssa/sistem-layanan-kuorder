@@ -25,8 +25,6 @@
 
     const beratEl = form.querySelector('[name="berat_list"]');
     const belanjaEl = form.querySelector('[name="daftar_belanja"]');
-    const kueEl = form.querySelector('[name="is_kue"]');
-    const kacaEl = form.querySelector('[name="is_kaca"]');
 
     const btnCalc = document.getElementById('btnHitungMaps');
     const btnGenAll = document.getElementById('btnGenerateAllMaps');
@@ -64,8 +62,6 @@
         exTitik: num('exTitik', 8000),
         rgPkFee: num('rgPkFee', 3000),
         shTtFee: num('shTtFee', 5000),
-        kue: num('kue', 5000),
-        kaca: num('kaca', 5000),
     };
 
     const AREA_FALLBACK_KM = {
@@ -155,11 +151,18 @@
         }).filter(pt => pt.alamat || pt.maps_url || (pt.lat !== null && pt.lng !== null));
     }
 
-    function getOrderPoints() {
+    function getOrderPoints(layanan) {
+        const isBel = layanan === 'express_belanja' || layanan === 'shop';
         const jemputList = collectListPoints('jemputPointsWrap', 'jemput_points', pAreaEl, pAlmtEl, pUrlEl, pLatEl, pLngEl);
         const tujuanList = collectListPoints('tujuanPointsWrap', 'tujuan_points', rAreaEl, rAlmtEl, rUrlEl, rLatEl, rLngEl);
-        const extraJemput = Math.max(0, jemputList.length - 1);
-        const extraTujuan = Math.max(0, tujuanList.length - 1);
+
+        const extraJemput = isBel
+            ? Math.min(1, Math.max(0, jemputList.length - 1))
+            : Math.max(0, jemputList.length - 1);
+        const extraTujuan = isBel
+            ? 0
+            : Math.max(0, tujuanList.length - 1);
+
         return {
             jemput_points: jemputList,
             tujuan_points: tujuanList,
@@ -228,6 +231,7 @@
         const isBel = lay === 'express_belanja' || lay === 'shop';
         const km = Math.max(0, Math.ceil((parseFloat(jarakEl.value) || 0) - 1e-9));
 
+        // Selaras TariffCalculatorService: Reguler == Shopping, Express == Express Shopping
         let total = tarifJarak(km, isEx);
         const weights = ((beratEl && beratEl.value) || '')
             .split(/[,;\s]+/)
@@ -238,13 +242,11 @@
         const nxt = w => Math.ceil(w / T.wStep) * T.wNext;
 
         weights.forEach((w, idx) => {
-            if (lay === 'reguler') {
-                total += idx === 0 ? tier(w) : nxt(w);
-            } else if (isEx) {
+            if (isEx) {
                 const freePair = idx < 2 && weights.length >= 2 && (weights[0] + weights[1]) <= T.wFree;
                 if (!freePair) total += tier(w);
             } else {
-                total += tier(w);
+                total += idx === 0 ? tier(w) : nxt(w);
             }
         });
 
@@ -254,7 +256,7 @@
             total += Math.max(0, items - T.iFree) * T.iFee;
         }
 
-        const pts = getOrderPoints();
+        const pts = getOrderPoints(lay);
         const perStop = isEx ? T.exTitik : (lay === 'shop' ? T.shTtFee : T.rgPkFee);
         if (pts.extraStops > 0) {
             total += pts.extraStops * perStop;
@@ -262,9 +264,7 @@
             total += perStop;
         }
 
-        if (kueEl && kueEl.checked) total += T.kue;
-        if (kacaEl && kacaEl.checked) total += T.kaca;
-
+        // Biaya khusus kue & kaca dinonaktifkan
         previewEl.textContent = 'Rp' + Math.round(total).toLocaleString('id-ID');
     }
 
@@ -355,7 +355,8 @@
 
     async function hitungMaps(forceGenLinks = false) {
         syncFirstHiddenPoints();
-        const pts = getOrderPoints();
+        const lay = (form.querySelector('[name="layanan"]:checked') || {}).value || 'reguler';
+        const pts = getOrderPoints(lay);
         const pAlmt = (pAlmtEl ? pAlmtEl.value.trim() : '') || (pts.jemput_points[0]?.alamat || '');
         const rAlmt = (rAlmtEl ? rAlmtEl.value.trim() : '') || (pts.tujuan_points[0]?.alamat || '');
         const pArea = (pAreaEl ? pAreaEl.value : '') || (pts.jemput_points[0]?.area || '');
@@ -401,11 +402,11 @@
                         titikTambahan: !!(titikOnEl && titikOnEl.checked) || pts.extraStops > 0,
                         titikAlamat: titikAlmtEl ? titikAlmtEl.value : '',
                         titikMapsUrl: titikUrlEl ? titikUrlEl.value : '',
-                        layanan: (form.querySelector('[name="layanan"]:checked') || {}).value || 'reguler',
+                        layanan: lay,
                         berat_list: beratEl ? beratEl.value : '1',
                         daftar_belanja: belanjaEl ? belanjaEl.value : '',
-                        is_kue: !!(kueEl && kueEl.checked),
-                        is_kaca: !!(kacaEl && kacaEl.checked),
+                        is_kue: false,
+                        is_kaca: false,
                         forceGenerate: !!forceGenLinks,
                     }),
                 });
@@ -440,8 +441,12 @@
                     }
                     syncPreviewLinks();
                     if (statusEl) {
-                        const extraText = pts.extraStops > 0 ? ` · ${pts.jemput_points.length} jemput, ${pts.tujuan_points.length} tujuan` : '';
-                        statusEl.textContent = `Jarak rute otomatis: ${data.jarak_km} km (${data.method})${extraText} — akan dicek & dikonfirmasi admin.`;
+                        if (data.pattern_error) {
+                            statusEl.textContent = `Pola titik tidak sesuai: ${data.pattern_error}`;
+                        } else {
+                            const extraText = pts.extraStops > 0 ? ` · ${pts.jemput_points.length} jemput, ${pts.tujuan_points.length} tujuan` : '';
+                            statusEl.textContent = `Jarak rute otomatis: ${data.jarak_km} km (${data.method})${extraText} — akan dicek & dikonfirmasi admin.`;
+                        }
                     }
                     return;
                 }

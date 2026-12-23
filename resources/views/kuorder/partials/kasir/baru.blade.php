@@ -4,17 +4,30 @@
         <input type="hidden" name="sumber" value="kasir">
 
         <div class="grid2">
+            <div>
+                <label>Layanan</label>
+                <select name="layanan" id="kasirLayanan">
+                    @foreach($layananList as $lk => $linfo)
+                        <option value="{{ $lk }}">{{ $linfo['nama'] }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div><label>Nama Pemesan (opsional)</label><input name="pemesan_nama" placeholder="Kosongkan untuk samakan dengan pengirim"></div>
+        </div>
+        <p id="kasirRuleHint" class="hint" style="margin-top:4px;font-weight:600;color:var(--brand-d,#0f766e)"></p>
+
+        <div class="grid2">
             <div><label>No. HP / WA Pemesan (opsional)</label><input name="pemesan_hp" placeholder="08xxxxxxxxxx"></div>
+            <div><label>Email Pemesan (opsional)</label><input name="pemesan_email" type="email" placeholder="email@contoh.com"></div>
         </div>
         <div class="grid2">
-            <div><label>Email Pemesan (opsional)</label><input name="pemesan_email" type="email" placeholder="email@contoh.com"></div>
             <div><label>Catatan Pemesan (opsional)</label><input name="pemesan_catatan" placeholder="Instruksi tambahan"></div>
+            <div><label>Nama Pengirim</label><input name="pNama" required></div>
         </div>
 
         <div class="grid2">
-            <div><label>Nama Pengirim</label><input name="pNama" required></div>
             <div><label>No. HP Pengirim</label><input name="pHp" required></div>
+            <div><label>Nama Penerima</label><input name="rNama" required></div>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px">
@@ -43,8 +56,8 @@
         </div>
 
         <div class="grid2">
-            <div><label>Nama Penerima</label><input name="rNama" required></div>
             <div><label>No. HP Penerima</label><input name="rHp" required></div>
+            <div></div>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 6px">
@@ -59,7 +72,7 @@
                 </div>
                 <div class="grid2">
                     <div><label>Area Antar</label><select name="rArea" class="point-area">@foreach($areas as $a)<option>{{ $a }}</option>@endforeach</select></div>
-                    <div><label>Nama &amp; HP penerima titik ini (opsional)</label>
+                    <div><label>Nama & HP penerima titik ini (opsional)</label>
                         <div class="grid2" style="gap:6px">
                             <input name="tujuan_points[0][nama]" placeholder="Nama penerima">
                             <input name="tujuan_points[0][hp]" placeholder="08xxxxxxxxxx">
@@ -109,8 +122,10 @@
     if (!form) return;
 
     const areas = @json($areas);
-    const areaOptions = areas.map(a => `<option>${String(a).replace(/</g, '&lt;')}</option>`).join('');
+    const areaOptions = areas.map(a => `<option>${String(a).replace(/</g, '<')}</option>`).join('');
 
+    const layananEl = document.getElementById('kasirLayanan');
+    const ruleHint = document.getElementById('kasirRuleHint');
     const jWrap = document.getElementById('kasirJemputWrap');
     const tWrap = document.getElementById('kasirTujuanWrap');
     const btnAddJ = document.getElementById('kasirTambahJemput');
@@ -122,6 +137,11 @@
     const pHp = form.querySelector('[name="pHp"]');
     const rNama = form.querySelector('[name="rNama"]');
     const rHp = form.querySelector('[name="rHp"]');
+
+    function isShop() {
+        const lay = layananEl?.value || 'reguler';
+        return lay === 'shop' || lay === 'express_belanja';
+    }
 
     function syncFirst(wrap, prefix) {
         const first = wrap?.querySelector(':scope > div');
@@ -161,6 +181,35 @@
         syncFirst(wrap, prefix);
     }
 
+    function enforceRules() {
+        const shop = isShop();
+        if (shop) {
+            const tRows = [...tWrap.querySelectorAll(':scope > div')];
+            while (tRows.length > 1) tRows.pop()?.remove();
+            const jRows = [...jWrap.querySelectorAll(':scope > div')];
+            while (jRows.length > 2) jRows.pop()?.remove();
+            reindex(jWrap, 'jemput_points', 'Jemput');
+            reindex(tWrap, 'tujuan_points', 'Tujuan');
+        }
+
+        const jCount = jWrap.querySelectorAll(':scope > div').length;
+        const tCount = tWrap.querySelectorAll(':scope > div').length;
+
+        if (shop) {
+            if (btnAddJ) { btnAddJ.style.display = ''; btnAddJ.disabled = jCount >= 2; }
+            if (btnAddT) { btnAddT.style.display = 'none'; btnAddT.disabled = true; }
+            if (ruleHint) ruleHint.textContent = 'Shopping: maks. 2 titik belanja, 1 alamat tujuan.';
+        } else {
+            if (btnAddJ) { btnAddJ.style.display = ''; btnAddJ.disabled = (tCount > 1) || (jCount >= 2); }
+            if (btnAddT) { btnAddT.style.display = ''; btnAddT.disabled = (jCount > 1) || (tCount >= 10); }
+            if (ruleHint) {
+                if (jCount > 1) ruleHint.textContent = 'Mode 2 jemput aktif: tujuan dikunci ke 1 alamat.';
+                else if (tCount > 1) ruleHint.textContent = 'Mode multi-tujuan aktif: jemput dikunci ke 1 lokasi.';
+                else ruleHint.textContent = 'Reguler: maks. 2 jemput ke 1 tujuan, ATAU 1 jemput ke banyak tujuan.';
+            }
+        }
+    }
+
     function makeRow(idx, isTujuan) {
         const div = document.createElement('div');
         div.dataset.idx = String(idx);
@@ -173,7 +222,7 @@
                 </div>
                 <div class="grid2">
                     <div><label>Area Antar</label><select name="tujuan_points[${idx}][area]">${areaOptions}</select></div>
-                    <div><label>Nama &amp; HP penerima titik ini (opsional)</label>
+                    <div><label>Nama & HP penerima titik ini (opsional)</label>
                         <div class="grid2" style="gap:6px">
                             <input name="tujuan_points[${idx}][nama]" placeholder="Nama penerima">
                             <input name="tujuan_points[${idx}][hp]" placeholder="08xxxxxxxxxx">
@@ -205,18 +254,25 @@
         return div;
     }
 
+    layananEl?.addEventListener('change', enforceRules);
+
     btnAddJ?.addEventListener('click', () => {
-        const count = jWrap.querySelectorAll(':scope > div').length;
-        if (count >= 10) return;
-        jWrap.appendChild(makeRow(count, false));
+        const jCount = jWrap.querySelectorAll(':scope > div').length;
+        const tCount = tWrap.querySelectorAll(':scope > div').length;
+        if (jCount >= 2 || (!isShop() && tCount > 1)) return;
+        jWrap.appendChild(makeRow(jCount, false));
         reindex(jWrap, 'jemput_points', 'Jemput');
+        enforceRules();
     });
 
     btnAddT?.addEventListener('click', () => {
-        const count = tWrap.querySelectorAll(':scope > div').length;
-        if (count >= 10) return;
-        tWrap.appendChild(makeRow(count, true));
+        if (isShop()) return;
+        const jCount = jWrap.querySelectorAll(':scope > div').length;
+        const tCount = tWrap.querySelectorAll(':scope > div').length;
+        if (jCount > 1 || tCount >= 10) return;
+        tWrap.appendChild(makeRow(tCount, true));
         reindex(tWrap, 'tujuan_points', 'Tujuan');
+        enforceRules();
     });
 
     [jWrap, tWrap].forEach((wrap, idx) => {
@@ -227,6 +283,7 @@
             if (!btn) return;
             btn.closest('[data-idx]')?.remove();
             reindex(wrap, prefix, label);
+            enforceRules();
         });
         wrap?.addEventListener('input', () => syncFirst(wrap, prefix));
         wrap?.addEventListener('change', () => syncFirst(wrap, prefix));
@@ -250,5 +307,6 @@
 
     reindex(jWrap, 'jemput_points', 'Jemput');
     reindex(tWrap, 'tujuan_points', 'Tujuan');
+    enforceRules();
 })();
 </script>

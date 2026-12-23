@@ -5,6 +5,27 @@
 
   $verStatus = $riderMe->status_dokumen ?? 'menunggu';
   $catatanAdmin = $riderMe->catatan_admin_dokumen ?? null;
+
+  $formatDateInput = static function ($value): string {
+      if (empty($value)) {
+          return '';
+      }
+      if ($value instanceof \DateTimeInterface) {
+          return $value->format('Y-m-d');
+      }
+      try {
+          return \Illuminate\Support\Carbon::parse((string) $value)->format('Y-m-d');
+      } catch (\Throwable) {
+          return '';
+      }
+  };
+
+  $docUrl = static function (?string $path): ?string {
+      if (empty($path)) {
+          return null;
+      }
+      return filter_var($path, FILTER_VALIDATE_URL) ? $path : asset('storage/' . ltrim($path, '/'));
+  };
 @endphp
 
 @if($riderMe)
@@ -34,15 +55,15 @@
 
 @if($riderMe && !empty($docEval['items']))
   @foreach($docEval['items'] as $item)
-    @if($item['level'] === 'ditahan')
+    @if(($item['level'] ?? '') === 'ditahan')
       <div class="card" style="border-color:#dc2626;background:#fef2f2;margin-bottom:10px">
-        <div class="oid" style="color:#991b1b">⛔ Akun Ditahan Sementara — {{ $item['dokumen'] }}</div>
-        <div class="osub" style="color:#7f1d1d;margin-top:4px">{{ $item['pesan'] }}</div>
+        <div class="oid" style="color:#991b1b">⛔ Akun Ditahan Sementara — {{ $item['dokumen'] ?? 'Dokumen' }}</div>
+        <div class="osub" style="color:#7f1d1d;margin-top:4px">{{ $item['pesan'] ?? '' }}</div>
       </div>
-    @elseif($item['level'] === 'peringatan')
+    @elseif(($item['level'] ?? '') === 'peringatan')
       <div class="card" style="border-color:#d97706;background:#fffbeb;margin-bottom:10px">
-        <div class="oid" style="color:#92400e">⚠️ Peringatan Masa Berlaku — {{ $item['dokumen'] }}</div>
-        <div class="osub" style="color:#78350f;margin-top:4px">{{ $item['pesan'] }}</div>
+        <div class="oid" style="color:#92400e">⚠️ Peringatan Masa Berlaku — {{ $item['dokumen'] ?? 'Dokumen' }}</div>
+        <div class="osub" style="color:#78350f;margin-top:4px">{{ $item['pesan'] ?? '' }}</div>
       </div>
     @endif
   @endforeach
@@ -51,17 +72,27 @@
 <div class="card">
   <div class="ohead">
     <div>
-      <div class="oid">🪪 Profil & Dokumen Rider</div>
+      <div class="oid">🪪 Profil &amp; Dokumen Rider</div>
       <div class="osub">
         Lengkapi data diri, KTP, SIM, dan STNK. Peringatan muncul H-30 hari; akun ditahan otomatis mulai H-7 hari sebelum masa berlaku habis.
       </div>
     </div>
     @if($riderMe)
-      <span class="pill {{ $docEval['ditahan'] ? 'p-wa' : ($riderMe->online ? 'p-gr' : 'p-gy') }}">
-        {{ $docEval['ditahan'] ? 'Ditahan' : ($riderMe->online ? 'Online' : 'Offline') }}
+      <span class="pill {{ !empty($docEval['ditahan']) ? 'p-wa' : ($riderMe->online ? 'p-gr' : 'p-gy') }}">
+        {{ !empty($docEval['ditahan']) ? 'Ditahan' : ($riderMe->online ? 'Online' : 'Offline') }}
       </span>
     @endif
   </div>
+
+  @if($errors->any())
+    <div class="card" style="border-color:#dc2626;background:#fef2f2;margin-top:10px">
+      <div class="osub" style="color:#991b1b">
+        @foreach($errors->all() as $err)
+          <div>• {{ $err }}</div>
+        @endforeach
+      </div>
+    </div>
+  @endif
 
   @if($riderMe)
     <div class="kv" style="margin-top:8px">
@@ -84,8 +115,14 @@
 
     <form method="POST" action="{{ route('rider.online') }}" style="margin-top:10px">
       @csrf
-      <button type="submit" class="btn {{ $riderMe->online ? 'b-ghost' : 'b-pri' }} b-sm" style="width:100%" {{ $docEval['ditahan'] ? 'disabled' : '' }}>
-        {{ $docEval['ditahan'] ? 'Status Online Dikunci (Dokumen <= 7 Hari / Habis)' : ($riderMe->online ? 'Ubah ke Offline' : 'Ubah ke Online') }}
+      <button type="submit" class="btn {{ $riderMe->online ? 'b-ghost' : 'b-pri' }} b-sm" style="width:100%" @disabled(!empty($docEval['ditahan']))>
+        @if(!empty($docEval['ditahan']))
+          Status Online Dikunci (Dokumen &le; 7 Hari / Habis)
+        @elseif($riderMe->online)
+          Ubah ke Offline
+        @else
+          Ubah ke Online
+        @endif
       </button>
     </form>
   @endif
@@ -109,8 +146,8 @@
         <label>Kendaraan</label>
         @php $kendaraanVal = old('kendaraan', $riderMe->kendaraan ?? 'Motor'); @endphp
         <select name="kendaraan" required>
-          <option value="Motor" {{ $kendaraanVal === 'Motor' ? 'selected' : '' }}>Motor</option>
-          <option value="Mobil" {{ $kendaraanVal === 'Mobil' ? 'selected' : '' }}>Mobil</option>
+          <option value="Motor" @selected($kendaraanVal === 'Motor')>Motor</option>
+          <option value="Mobil" @selected($kendaraanVal === 'Mobil')>Mobil</option>
         </select>
       </div>
       <div>
@@ -125,7 +162,7 @@
     </div>
 
     <hr style="margin:14px 0;border:0;border-top:1px solid var(--line)">
-    <div class="oid" style="font-size:13px">Dokumen Identitas & Kendaraan</div>
+    <div class="oid" style="font-size:13px">Dokumen Identitas &amp; Kendaraan</div>
 
     <div class="row2" style="margin-top:8px">
       <div>
@@ -135,9 +172,9 @@
       <div>
         <label>Foto KTP</label>
         <input type="file" name="foto_ktp" accept="image/*" capture="environment">
-        @if(!empty($riderMe->foto_ktp ?? null))
+        @if($url = $docUrl($riderMe->foto_ktp ?? null))
           <div class="osub" style="margin-top:4px">
-            <a href="{{ asset('storage/' . $riderMe->foto_ktp) }}" target="_blank" rel="noopener">Lihat Foto KTP</a>
+            <a href="{{ $url }}" target="_blank" rel="noopener">Lihat Foto KTP</a>
           </div>
         @endif
       </div>
@@ -157,14 +194,14 @@
     <div class="row2" style="margin-top:8px">
       <div>
         <label>SIM Berlaku Sampai</label>
-        <input type="date" name="sim_berlaku_sampai" value="{{ old('sim_berlaku_sampai', optional($riderMe->sim_berlaku_sampai ?? null)->format('Y-m-d')) }}">
+        <input type="date" name="sim_berlaku_sampai" value="{{ old('sim_berlaku_sampai', $formatDateInput($riderMe->sim_berlaku_sampai ?? null)) }}">
       </div>
       <div>
         <label>Foto SIM</label>
         <input type="file" name="foto_sim" accept="image/*" capture="environment">
-        @if(!empty($riderMe->foto_sim ?? null))
+        @if($url = $docUrl($riderMe->foto_sim ?? null))
           <div class="osub" style="margin-top:4px">
-            <a href="{{ asset('storage/' . $riderMe->foto_sim) }}" target="_blank" rel="noopener">Lihat Foto SIM</a>
+            <a href="{{ $url }}" target="_blank" rel="noopener">Lihat Foto SIM</a>
           </div>
         @endif
       </div>
@@ -177,16 +214,16 @@
       </div>
       <div>
         <label>STNK Berlaku Sampai</label>
-        <input type="date" name="stnk_berlaku_sampai" value="{{ old('stnk_berlaku_sampai', optional($riderMe->stnk_berlaku_sampai ?? null)->format('Y-m-d')) }}">
+        <input type="date" name="stnk_berlaku_sampai" value="{{ old('stnk_berlaku_sampai', $formatDateInput($riderMe->stnk_berlaku_sampai ?? null)) }}">
       </div>
     </div>
 
     <div style="margin-top:8px">
       <label>Foto STNK</label>
       <input type="file" name="foto_stnk" accept="image/*" capture="environment">
-      @if(!empty($riderMe->foto_stnk ?? null))
+      @if($url = $docUrl($riderMe->foto_stnk ?? null))
         <div class="osub" style="margin-top:4px">
-          <a href="{{ asset('storage/' . $riderMe->foto_stnk) }}" target="_blank" rel="noopener">Lihat Foto STNK</a>
+          <a href="{{ $url }}" target="_blank" rel="noopener">Lihat Foto STNK</a>
         </div>
       @endif
     </div>
@@ -196,6 +233,6 @@
       <input type="text" name="catatan_dokumen" value="{{ old('catatan_dokumen', $riderMe->catatan_dokumen ?? '') }}" maxlength="255" placeholder="Misal: Sedang perpanjangan SIM/STNK">
     </div>
 
-    <button type="submit" class="btn b-pri b-sm" style="margin-top:12px;width:100%">Simpan Profil & Dokumen</button>
+    <button type="submit" class="btn b-pri b-sm" style="margin-top:12px;width:100%">Simpan Profil &amp; Dokumen</button>
   </form>
 </div>

@@ -1,5 +1,5 @@
 <div class="notice">
-    Reguler mulai {{ $rp($tarif->jr_base ?? 10000) }} (s/d {{ $tarif->jr_base_km ?? 5 }} km) · Express mulai {{ $rp($tarif->je_base ?? 10000) }} (s/d {{ $tarif->je_base_km ?? 2 }} km) · Gratis beban s/d {{ $tarif->w_free ?? 10 }} kg. Tarif akhir dicek &amp; dikonfirmasi admin.
+    Reguler & Shopping mulai {{ $rp($tarif->jr_base ?? 10000) }} (s/d {{ $tarif->jr_base_km ?? 5 }} km) · Express & Express Shopping mulai {{ $rp($tarif->je_base ?? 10000) }} (s/d {{ $tarif->je_base_km ?? 2 }} km) · Gratis beban s/d {{ $tarif->w_free ?? 10 }} kg. Tarif akhir dicek & dikonfirmasi admin.
 </div>
 
 <div id="mapsTarifConfig"
@@ -27,8 +27,8 @@
     data-sh-tt-per="{{ $tarif->sh_tt_per ?? 500 }}"
     data-sh-tt-antar="{{ $tarif->sh_tt_antar ?? 10000 }}"
     data-antar-km="{{ $tarif->antar_km ?? 20 }}"
-    data-kue="{{ $tarif->kue ?? 5000 }}"
-    data-kaca="{{ $tarif->kaca ?? 5000 }}"
+    data-kue="0"
+    data-kaca="0"
     data-cek-rute-url="{{ route('maps.cek_rute') }}"
     data-csrf="{{ csrf_token() }}"
     style="display:none"></div>
@@ -45,7 +45,8 @@
                     <span><b>{{ $linfo['nama'] }}</b> <small style="color:var(--mute);font-weight:400">— {{ $linfo['sub'] }}</small></span>
                 </label>
             @endforeach
-            <p class="hint">Barang wajib siap maksimal 15 menit setelah rider tiba. Belanja tanpa biaya jasa belanja (maks. 5 item gratis).</p>
+            <p id="multiPointRuleHint" class="hint" style="margin-top:6px;font-weight:600;color:var(--brand-d,#0f766e)"></p>
+            <p class="hint">Barang wajib siap maksimal 15 menit setelah rider tiba. Belanja tanpa biaya jasa belanja (maks. {{ $tarif->i_free ?? 5 }} item gratis).</p>
         </fieldset>
 
         <fieldset class="fs"><legend>2. Alamat dan Rute</legend>
@@ -97,7 +98,7 @@
                     </div>
                     <div class="grid2">
                         <div><label>Kota tujuan</label><select name="rArea" class="point-area">@foreach($areas as $a)<option>{{ $a }}</option>@endforeach</select></div>
-                        <div><label>Nama &amp; HP penerima titik ini (opsional)</label>
+                        <div><label>Nama & HP penerima titik ini (opsional)</label>
                             <div class="grid2" style="gap:6px">
                                 <input name="tujuan_points[0][nama]" placeholder="Nama penerima">
                                 <input name="tujuan_points[0][hp]" placeholder="08xxxxxxxxxx">
@@ -123,10 +124,10 @@
             </div>
 
             <div class="row2" style="margin-top:10px">
-                <button type="button" id="btnHitungMaps" class="btn b-ghost">🗺️ Cek Titik Maps &amp; Ongkir</button>
+                <button type="button" id="btnHitungMaps" class="btn b-ghost">🗺️ Cek Titik Maps & Ongkir</button>
                 <button type="button" id="btnGenerateAllMaps" class="btn b-ghost">⚡ Generate Semua Link</button>
             </div>
-            <p id="mapsStatus" class="hint">Tempel link Google Maps atau isi alamat lalu klik tombol di atas untuk cek titik lokasi &amp; jarak otomatis.</p>
+            <p id="mapsStatus" class="hint">Tempel link Google Maps atau isi alamat lalu klik tombol di atas untuk cek titik lokasi & jarak otomatis.</p>
             <div id="mapsRoutePreview" style="margin-top:4px"></div>
 
             <div class="grid2">
@@ -148,7 +149,7 @@
             </div>
         </fieldset>
 
-        <fieldset class="fs"><legend>3. Paket &amp; Cara Bayar</legend>
+        <fieldset class="fs"><legend>3. Paket & Cara Bayar</legend>
             <div class="grid2">
                 <div><label>Isi paket / jenis barang</label><input name="barang" placeholder="Dokumen, makanan, barang"></div>
                 <div><label>Berat tiap paket (kg, pisahkan koma)</label><input name="berat_list" value="1" placeholder="Contoh: 1 atau 5, 3"></div>
@@ -175,8 +176,8 @@
                     </select>
                 </div>
             </div>
-            <label class="check"><input type="checkbox" name="is_kue" value="1"> Kue atau cake (+{{ $rp($tarif->kue ?? 5000) }})</label>
-            <label class="check"><input type="checkbox" name="is_kaca" value="1"> Barang kaca atau mudah pecah (+{{ $rp($tarif->kaca ?? 5000) }})</label>
+            <input type="hidden" name="is_kue" value="0">
+            <input type="hidden" name="is_kaca" value="0">
             <label>Catatan untuk rider</label>
             <textarea name="catatan" placeholder="Jam penjemputan, patokan, dll."></textarea>
         </fieldset>
@@ -215,12 +216,13 @@
     if (!form) return;
 
     const areas = @json($areas);
-    const areaOptions = areas.map(a => `<option>${String(a).replace(/</g, '&lt;')}</option>`).join('');
+    const areaOptions = areas.map(a => `<option>${String(a).replace(/</g, '<')}</option>`).join('');
 
     const jemputWrap = document.getElementById('jemputPointsWrap');
     const tujuanWrap = document.getElementById('tujuanPointsWrap');
     const btnTambahJemput = document.getElementById('btnTambahJemput');
     const btnTambahTujuan = document.getElementById('btnTambahTujuan');
+    const ruleHint = document.getElementById('multiPointRuleHint');
 
     const pemesanNama = form.querySelector('[name="pemesan_nama"]');
     const pemesanHp = form.querySelector('[name="pemesan_hp"]');
@@ -228,6 +230,69 @@
     const pHp = form.querySelector('[name="pHp"]');
     const rNama = form.querySelector('[name="rNama"]');
     const rHp = form.querySelector('[name="rHp"]');
+
+    function getSelectedLayanan() {
+        return form.querySelector('input[name="layanan"]:checked')?.value || 'reguler';
+    }
+
+    function isShopLayanan(lay) {
+        return lay === 'shop' || lay === 'express_belanja';
+    }
+
+    function enforceMultiPointRules() {
+        const lay = getSelectedLayanan();
+        const isShop = isShopLayanan(lay);
+
+        // Jika pindah ke Shopping, potong tujuan jadi 1 & jemput maks 2
+        if (isShop) {
+            const tRows = [...tujuanWrap.querySelectorAll(':scope > div')];
+            while (tRows.length > 1) {
+                tRows.pop()?.remove();
+            }
+            const jRows = [...jemputWrap.querySelectorAll(':scope > div')];
+            while (jRows.length > 2) {
+                jRows.pop()?.remove();
+            }
+            reindexPoints(jemputWrap, 'jemput_points', 'Titik Jemput');
+            reindexPoints(tujuanWrap, 'tujuan_points', 'Tujuan');
+        }
+
+        const jCount = jemputWrap.querySelectorAll(':scope > div').length;
+        const tCount = tujuanWrap.querySelectorAll(':scope > div').length;
+
+        if (isShop) {
+            if (btnTambahJemput) {
+                btnTambahJemput.disabled = jCount >= 2;
+                btnTambahJemput.style.display = '';
+            }
+            if (btnTambahTujuan) {
+                btnTambahTujuan.disabled = true;
+                btnTambahTujuan.style.display = 'none';
+            }
+            if (ruleHint) {
+                ruleHint.textContent = 'Aturan Shopping: maksimal 2 titik belanja, diantar ke 1 tempat tujuan saja.';
+            }
+        } else {
+            // Reguler / Express: (maks 2 jemput & 1 tujuan) ATAU (1 jemput & banyak tujuan)
+            if (btnTambahJemput) {
+                btnTambahJemput.style.display = '';
+                btnTambahJemput.disabled = (tCount > 1) || (jCount >= 2);
+            }
+            if (btnTambahTujuan) {
+                btnTambahTujuan.style.display = '';
+                btnTambahTujuan.disabled = (jCount > 1) || (tCount >= 10);
+            }
+            if (ruleHint) {
+                if (jCount > 1) {
+                    ruleHint.textContent = 'Mode 2 titik jemput aktif: tujuan dikunci ke 1 alamat antar.';
+                } else if (tCount > 1) {
+                    ruleHint.textContent = 'Mode multi-tujuan aktif: titik jemput dikunci ke 1 lokasi.';
+                } else {
+                    ruleHint.textContent = 'Aturan Reguler: maks. 2 titik jemput ke 1 tujuan, ATAU 1 titik jemput ke banyak tujuan.';
+                }
+            }
+        }
+    }
 
     function syncHiddenFirst(wrap, prefix) {
         const first = wrap.querySelector(':scope > div');
@@ -321,7 +386,7 @@
             </div>
             <div class="grid2">
                 <div><label>Kota tujuan</label><select name="tujuan_points[${idx}][area]">${areaOptions}</select></div>
-                <div><label>Nama &amp; HP penerima titik ini (opsional)</label>
+                <div><label>Nama & HP penerima titik ini (opsional)</label>
                     <div class="grid2" style="gap:6px">
                         <input name="tujuan_points[${idx}][nama]" placeholder="Nama penerima">
                         <input name="tujuan_points[${idx}][hp]" placeholder="08xxxxxxxxxx">
@@ -341,18 +406,30 @@
         return div;
     }
 
+    form.querySelectorAll('input[name="layanan"]').forEach(radio => {
+        radio.addEventListener('change', enforceMultiPointRules);
+    });
+
     btnTambahJemput?.addEventListener('click', () => {
-        const count = jemputWrap.querySelectorAll(':scope > div').length;
-        if (count >= 10) return;
-        jemputWrap.appendChild(makeJemputRow(count));
+        const jCount = jemputWrap.querySelectorAll(':scope > div').length;
+        const tCount = tujuanWrap.querySelectorAll(':scope > div').length;
+        if (jCount >= 2) return;
+        if (!isShopLayanan(getSelectedLayanan()) && tCount > 1) return;
+
+        jemputWrap.appendChild(makeJemputRow(jCount));
         reindexPoints(jemputWrap, 'jemput_points', 'Titik Jemput');
+        enforceMultiPointRules();
     });
 
     btnTambahTujuan?.addEventListener('click', () => {
-        const count = tujuanWrap.querySelectorAll(':scope > div').length;
-        if (count >= 10) return;
-        tujuanWrap.appendChild(makeTujuanRow(count));
+        if (isShopLayanan(getSelectedLayanan())) return;
+        const jCount = jemputWrap.querySelectorAll(':scope > div').length;
+        const tCount = tujuanWrap.querySelectorAll(':scope > div').length;
+        if (jCount > 1 || tCount >= 10) return;
+
+        tujuanWrap.appendChild(makeTujuanRow(tCount));
         reindexPoints(tujuanWrap, 'tujuan_points', 'Tujuan');
+        enforceMultiPointRules();
     });
 
     [jemputWrap, tujuanWrap].forEach((wrap, isTujuan) => {
@@ -375,6 +452,7 @@
             if (!btn) return;
             btn.closest('[data-idx]')?.remove();
             reindexPoints(wrap, prefix, label);
+            enforceMultiPointRules();
         });
         wrap?.addEventListener('input', () => syncHiddenFirst(wrap, prefix));
         wrap?.addEventListener('change', () => syncHiddenFirst(wrap, prefix));
@@ -400,5 +478,6 @@
 
     reindexPoints(jemputWrap, 'jemput_points', 'Titik Jemput');
     reindexPoints(tujuanWrap, 'tujuan_points', 'Tujuan');
+    enforceMultiPointRules();
 })();
 </script>
